@@ -27,6 +27,10 @@ from backend.backup import make_router as backup_router
 from backend.planet_api import make_router as planet_router
 from backend.study_api import make_router as study_router
 from backend.pet_api import make_router as pet_router
+from backend.wheat_lesson import router as wheat_router
+from backend.course import router as course_router
+from backend.wheat_live import router as wheat_live_router
+from backend.course_extensions import router as extensions_router
 from backend.learning_archive import make_router as archive_router,gate as archive_gate
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,7 +41,7 @@ for line in ENV_PATH.read_text(encoding='utf-8').splitlines() if ENV_PATH.exists
         os.environ.setdefault(key.strip(), value.strip())
 
 DB_PATH = Path(os.environ.get('FITLAB_DB', str(ROOT / 'data' / 'fitlab.sqlite')))
-app = FastAPI(title='模力星球 · 机器学习实验课堂', version='1.9.1')
+app = FastAPI(title='模力星球 · 机器学习与模型识别', version='1.12.0-local')
 @app.middleware('http')
 async def coordinate_archive_changes(request,call_next):
     tracked=request.method not in ('GET','HEAD','OPTIONS')
@@ -75,12 +79,16 @@ app.include_router(backup_router(connect))
 app.include_router(planet_router(connect))
 app.include_router(study_router(connect))
 app.include_router(pet_router(connect))
+app.include_router(wheat_router)
+app.include_router(course_router)
+app.include_router(wheat_live_router)
+app.include_router(extensions_router)
 app.include_router(archive_router(connect))
 
 
 @app.get('/health')
 def health():
-    return {'app': 'fitlab', 'status': 'ok', 'version': '1.9.1', **ai_status(), 'connection': connection_status()}
+    return {'app': 'fitlab', 'status': 'ok', 'version': app.version, **ai_status(), 'connection': connection_status()}
 
 
 @app.post('/experiments/run')

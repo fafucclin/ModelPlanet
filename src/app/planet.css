@@ -26,6 +26,7 @@
 .pp-topbar>strong { font-size:15px;font-weight:600; }
 .pp-ai-mode { color:#7a7087;font-size:12px; }
 .pp-ai-mode:before { content:"";display:inline-block;width:7px;height:7px;background:#7bbda8;border-radius:50%;margin-right:8px; }
+.pp-ai-mode[data-missing=true]:before { background:#cc8a22; }
 .pp-settings { min-width:44px;min-height:44px;display:grid;place-items:center;color:#5a486d;font-size:14px;text-decoration:none; }
 .pp-mobile-menu,.pp-nav-backdrop { display:none; }
 .pp-content { max-width:1480px;margin:auto;padding:38px 40px 80px;min-width:0;outline:none; }

@@ -1,5 +1,6 @@
 node_modules/
 .next/
+.next-wheat/
 out/
 .venv/
 __pycache__/

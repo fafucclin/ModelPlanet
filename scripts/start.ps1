@@ -3,6 +3,9 @@
     [ValidateRange(1024,65535)][int]$ApiPort = 8000,
     [string]$Python = '',
     [switch]$NoBrowser,
+    [switch]$Teacher,
+    [switch]$LiveClass,
+    [switch]$Course,
     [switch]$SmokeTest,
     [switch]$Install,
     [switch]$Production
@@ -10,6 +13,12 @@
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $projectRoot
+if ($LiveClass) {
+    $Teacher = $true
+    $Production = $true
+    if (!$PSBoundParameters.ContainsKey('WebPort')) { $WebPort = 3020 }
+    if (!$PSBoundParameters.ContainsKey('ApiPort')) { $ApiPort = 8020 }
+}
 if ($WebPort -eq $ApiPort) { throw '网页与计算服务需要使用不同端口。' }
 $pythonPath = $Python
 if (!$pythonPath) { $pythonPath = $env:FITLAB_PYTHON }
@@ -56,6 +65,8 @@ function Get-FitLabHealth([string]$Address) {
 }
 function Open-FitLab([string]$Address) {
     if ($NoBrowser) { return }
+    if ($Course) { $Address += '/course' }
+    elseif ($Teacher) { $Address += '/teacher' }
     $chrome = Get-Command chrome.exe -ErrorAction SilentlyContinue
     $candidates = @()
     if ($chrome) { $candidates += $chrome.Source }
@@ -107,18 +118,29 @@ New-Item -ItemType Directory -Path 'artifacts/local' -Force | Out-Null
 $apiProcess = $null
 $webProcess = $null
 try {
+    $buildDir = if ($LiveClass) { '.next-wheat' } else { '.next' }
+    if ($LiveClass -and !$webHealth -and !(Test-Path -LiteralPath "$buildDir/BUILD_ID")) {
+        $previousBuild = $env:FITLAB_WHEAT_BUILD
+        try {
+            $env:FITLAB_WHEAT_BUILD = '1'
+            & npm.cmd run build
+            if ($LASTEXITCODE -ne 0) { throw '互动课堂构建失败，请检查编译输出。' }
+        } finally { $env:FITLAB_WHEAT_BUILD = $previousBuild }
+    }
     if (!$apiHealth) {
         $apiProcess = Start-Process -FilePath $pythonPath -ArgumentList @('-m','uvicorn','backend.main:app','--host','127.0.0.1','--port',"$ApiPort") -WorkingDirectory $projectRoot -PassThru -WindowStyle Hidden -RedirectStandardOutput "artifacts/local/api-$ApiPort.out.log" -RedirectStandardError "artifacts/local/api-$ApiPort.err.log"
         Wait-FitLab "$apiUrl/health" $apiProcess
     }
     if (!$webHealth) {
-        if ($Production -and !(Test-Path -LiteralPath '.next/BUILD_ID')) { throw '生产模式需要先运行 npm.cmd run build。' }
+        if ($Production -and !(Test-Path -LiteralPath "$buildDir/BUILD_ID")) { throw '生产模式需要先运行 npm.cmd run build。' }
         $oldOrigin = $env:FITLAB_API_ORIGIN
+        $oldBuild = $env:FITLAB_WHEAT_BUILD
+        if ($LiveClass) { $env:FITLAB_WHEAT_BUILD = '1' }
         $env:FITLAB_API_ORIGIN = $apiUrl
         $webMode = if ($Production) { 'start' } else { 'dev' }
         try {
             $webProcess = Start-Process -FilePath (Get-Command node).Source -ArgumentList @('node_modules/next/dist/bin/next',$webMode,'--hostname','127.0.0.1','--port',"$WebPort") -WorkingDirectory $projectRoot -PassThru -WindowStyle Hidden -RedirectStandardOutput "artifacts/local/web-$WebPort.out.log" -RedirectStandardError "artifacts/local/web-$WebPort.err.log"
-        } finally { $env:FITLAB_API_ORIGIN = $oldOrigin }
+        } finally { $env:FITLAB_API_ORIGIN = $oldOrigin; $env:FITLAB_WHEAT_BUILD = $oldBuild }
         Wait-FitLab "$webUrl/api/health" $webProcess
     }
     Write-Output "启动自检通过，FitLab已就绪：$webUrl"

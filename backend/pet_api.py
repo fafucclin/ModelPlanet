@@ -155,7 +155,8 @@ def make_router(connect):
             value={'id':request.id,'session_id':request.session_id,'question':request.question,'created_at':stamp(),'state':'running','answer':None,
                 'context_label':evidence.get('lesson',{}).get('title') or evidence.get('experiment',{}).get('dataset') or evidence.get('model',{}).get('title') or ('未共享页面' if not request.share_context else '当前学习页面')}
             if request.save_history:save(c,value)
-        status=coach.ai_status();answer=fallback(request,evidence);mode='rules';notice='当前为本地知识提示，未调用模型。';usage={};model=None
+        status=coach.ai_status();answer=fallback(request,evidence);mode='rules';usage={};model=None
+        notice=status['ai_notice']+'，本次使用本地知识提示。可在“设置”中配置 DeepSeek。' if not status['ai_configured'] else ''
         if guard:answer=hint;mode='guided';notice='首答保护：先梳理思路，提交后可回看解释。'
         elif status['ai_configured']:
             prompt=('你是模力星球的“小模”，一颗亲切的学习星球伙伴。用清楚温暖的中文解答机器学习问题，结合学生当前课题或真实实验。'

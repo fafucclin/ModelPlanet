@@ -20,7 +20,7 @@ import "./archive.css";
 import "./classroom.css";
 
 export const metadata: Metadata = {
-  title: "模力星球 · 机器学习实验课堂",
+  title: "模力星球 · 机器学习与模型识别",
   description: "亲手清洗数据、填写参数、训练模型，让每次选择都看见结果。",
   icons: {icon:"/brand/model-planet.svg"},
 };

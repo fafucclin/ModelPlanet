@@ -42,6 +42,8 @@ DeepSeek在网页设置中使用个人密钥。没有密钥或服务不可用时
 
 ## 开发与说明
 
+- [课程中心使用指南](docs/课程中心使用指南.md)
+- [小模课堂实时收答](docs/小模课堂实时收答.md)
 - [数据说明](data/README.md)
 - [界面素材](public/illustrations/README.md)
 - [开发过程](docs/ai-process/README.md)

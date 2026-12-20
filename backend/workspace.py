@@ -29,7 +29,7 @@ def connection_status():
     if not deepseek.provider_valid():
         return {'state':'unconfigured','checked_at':None,'notice':'请在设置中使用DeepSeek官方连接与支持的模型。'}
     if not os.environ.get('AI_API_KEY'):
-        return {'state': 'unconfigured', 'checked_at': None, 'notice': '实验与学习可直接使用，AI连接可稍后设置。'}
+        return {'state': 'unconfigured', 'checked_at': None, 'notice': 'DeepSeek 未配置 API 密钥。请填入密钥，启用 AI 学习问答，保存后测试连接。'}
     if CONNECTION['fingerprint'] != fingerprint():
         return {'state': 'untested', 'checked_at': None, 'notice': '已配置，尚未进行连接测试。'}
     return {k: CONNECTION[k] for k in ('state', 'checked_at', 'notice')}
