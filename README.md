@@ -1,4 +1,13 @@
-# 模力星球
+# 模力星球 · ModelPlanet
+
+> [!WARNING]
+> **未经著作权人事先书面授权，禁止商用。** 仅限非商业教学、个人学习与学术研究。收费培训、付费部署、商业产品集成及换标销售均须另行授权。
+>
+> **No commercial use without prior written permission from the copyright holder.** For noncommercial teaching, personal study and academic research only.
+>
+> [中文许可条款](LICENSE.md#中文) · [License in English](LICENSE.md#english) · [授权咨询 / Licensing inquiries](https://github.com/fafucclin/ModelPlanet/issues)
+
+本项目公开源代码，允许在许可范围内修改和分享。第三方软件、数据和素材分别适用其原有条款。
 
 机器学习交互式学习平台。
 
