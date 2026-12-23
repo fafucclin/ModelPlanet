@@ -1,3 +1,4 @@
+import {accountStorage,scopedKey} from './account-scope.ts';
 import {api} from './experiment';
 import {archiveChanging,archiveGenerationKey,archiveNoticeKey,clearLearningState,restoreLearningState,type ResetScope} from './archive-storage';
 export type ArchiveSummary={lessons_started:number;lessons_completed:number;mechanisms_completed:number;model_runs:number;events:number};
@@ -6,17 +7,17 @@ export type ArchivePackage={format:'modelplanet-learning-archive';version:1;crea
 export type ArchiveResult={generation:string;scope:ResetScope;summary:ArchiveSummary;client_state:Record<string,string>;recompute_required:boolean};
 export function activateArchive(result:ArchiveResult,notice:string){
  window.dispatchEvent(new Event(archiveChanging));
- clearLearningState(localStorage,result.scope);restoreLearningState(localStorage,result.client_state);
- sessionStorage.setItem(archiveNoticeKey,notice);localStorage.setItem(archiveGenerationKey,result.generation);
+ clearLearningState(accountStorage(),result.scope);restoreLearningState(accountStorage(),result.client_state);
+ accountStorage(sessionStorage).setItem(archiveNoticeKey,notice);accountStorage().setItem(archiveGenerationKey,result.generation);
  location.hash='#classroom/experiments';location.reload();
 }
 export function installArchiveSync(){
  let live=true;
- void api<ArchiveStatus>('/learning-archive/status').then(status=>{if(!live)return;const old=localStorage.getItem(archiveGenerationKey);
-  if(old&&old!==status.generation){window.dispatchEvent(new Event(archiveChanging));clearLearningState(localStorage,status.scope);localStorage.setItem(archiveGenerationKey,status.generation);location.reload();}
-  else localStorage.setItem(archiveGenerationKey,status.generation);
+ void api<ArchiveStatus>('/learning-archive/status').then(status=>{if(!live)return;const old=accountStorage().getItem(archiveGenerationKey);
+  if(old&&old!==status.generation){window.dispatchEvent(new Event(archiveChanging));clearLearningState(accountStorage(),status.scope);accountStorage().setItem(archiveGenerationKey,status.generation);location.reload();}
+  else accountStorage().setItem(archiveGenerationKey,status.generation);
  }).catch(()=>{});
- const changed=(event:StorageEvent)=>{if(event.key===archiveGenerationKey&&event.oldValue&&event.newValue!==event.oldValue){window.dispatchEvent(new Event(archiveChanging));location.reload();}};
+ const changed=(event:StorageEvent)=>{if(event.key===scopedKey(archiveGenerationKey)&&event.oldValue&&event.newValue!==event.oldValue){window.dispatchEvent(new Event(archiveChanging));location.reload();}};
  window.addEventListener('storage',changed);return()=>{live=false;window.removeEventListener('storage',changed);};
 }
 export function downloadLearningArchive(value:ArchivePackage){

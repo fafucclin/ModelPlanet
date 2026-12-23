@@ -1,3 +1,4 @@
+import {accountHeaders} from './account-scope.ts';
 export type SceneId = "complexity" | "samples" | "regularization";
 export type Parameters = {
   scene: SceneId;
@@ -181,7 +182,7 @@ export async function api<T>(
   let response: Response;
   try { response = await fetch("/api" + path, {
     method: body === undefined ? "GET" : "POST",
-    headers: { "Content-Type": "application/json", ...(path.startsWith('/learning-archive/')?{'X-ModelPlanet-Archive':'1'}:{}) },
+    headers: { ...accountHeaders(), "Content-Type": "application/json", ...(path.startsWith('/learning-archive/')?{'X-ModelPlanet-Archive':'1'}:{}) },
     body: body === undefined ? undefined : JSON.stringify(body),
     signal,
   }); } catch (error) {
@@ -189,6 +190,7 @@ export async function api<T>(
     throw new ApiError("实验服务未连接。请检查启动状态，再重试当前操作。");
   }
   if (!response.ok) {
+    if(response.status===401||response.status===409)window.dispatchEvent(new Event("mp-session-expired"));
     const detail = await response.json().catch(() => null);
     throw new ApiError(response.status === 502 || response.status === 503 ? "实验服务暂未就绪，请检查启动状态后重试。"
       : typeof detail?.detail === "string" ? detail.detail : response.status === 422 ? "当前输入未通过校验，请检查内容后重试。" : `请求未完成（${response.status}），请重试。`, response.status);

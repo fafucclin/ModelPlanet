@@ -4,6 +4,15 @@ import {type Board,type Command,phases,sequence} from "./api";
 import s from "./course.module.css";
 import {Experiment} from "./Experiment";
 import {Assessment} from "./Assessment";
+import UnifiedPortfolio from "@/components/UnifiedPortfolio";
+
+function StudentPortrait({room,uid,name}:{room:number;uid:number;name:string}){
+  const [open,toggle]=useState(false);
+  return <>
+    <button onClick={()=>toggle(true)}>查看学习画像</button>
+    {open&&<UnifiedPortfolio member={{room,uid,name}} onClose={()=>toggle(false)}/>}
+  </>;
+}
 
 export function Roster({b,send}:{b:Board;send:Command}){
   const [rename,setRename]=useState(false);
@@ -21,6 +30,7 @@ export function Roster({b,send}:{b:Board;send:Command}){
     <p>学生用邀请码注册或加入。移出成员时保留学习记录，并自动更新邀请码。</p>
     {b.members.map(m=><div key={m.id} className={s.line}>
       <strong>{m.name}　<small>{m.login}</small></strong><span>已交 {m.completed} / 13 章</span>
+      <StudentPortrait room={b.room} uid={m.id} name={m.name}/>
       <button onClick={()=>confirm("确定移出 "+m.name+" 并更换邀请码？")&&send("remove",{member:m.id})}>移出</button>
     </div>)}
   </section>;
@@ -102,6 +112,7 @@ export function Teaching({b,send,busy,project,setProject}:{b:Board;send:Command;
         <div className={s.spread}><strong>{m.name} ({m.login})</strong><span>首答 {m.vote===null?"—":sequence[m.vote]}　离堂题 {m.answer===null?"未交":m.answer===l.correct?"正确":"待复习"}　已交 {m.completed}/13 章</span></div>
         <p>{m.note||"暂无探究记录"}</p>
         <small>交互实验　{m.trials} 组参数</small>
+        <StudentPortrait room={b.room} uid={m.id} name={m.name}/>
         {(m.trials>0||m.answer!==null)&&<ReviewPanel b={b} uid={m.id} version={m.trials} submitted={m.answer!==null}/>}
         {b.ch===6&&m.lab!==null&&<small>小麦实验 · 最近停在第 {m.lab+1} 环节</small>}
         {m.updated&&<small>更新于 {new Date(m.updated*1000).toLocaleString()}</small>}

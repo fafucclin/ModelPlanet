@@ -7,7 +7,7 @@ from fastapi import APIRouter,HTTPException,Request
 from fastapi.responses import Response
 from pydantic import BaseModel,ConfigDict,Field
 from backend.curriculum import CHAPTERS,LESSONS,BY_ID,public_lesson,quiz_revision,checked_attempt
-from backend.planet_api import CANCEL
+from backend.planet_api import running
 
 
 def now():return datetime.now(timezone.utc).isoformat()
@@ -139,7 +139,7 @@ def make_router(connect,archive_services=None):
             if c.execute("SELECT 1 FROM sqlite_master WHERE name='planet_runs'").fetchone():
                 rows=c.execute("SELECT id,json_extract(content,'$.created_at') stamp,json_extract(content,'$.operation') op,json_extract(content,'$.state') state,json_extract(content,'$.dataset_title') dataset,json_extract(content,'$.source_id') parent,json_extract(content,'$.error') error,json_extract(content,'$.spec.model') model_id FROM planet_runs")
                 for r in rows:
-                    run_state='unfinished' if r['state'] in ('queued','running') and (r['id'] not in CANCEL or CANCEL[r['id']].is_set()) else r['state']
+                    run_state='unfinished' if r['state'] in ('queued','running') and not running(r['id']) else r['state']
                     items.append({'id':r['id'],'created_at':r['stamp'],'kind':r['op'],'category':'experiments','title':OPERATIONS.get(r['op'],'实验操作'),
                     'dataset_title':r['dataset'],'model':r['model_id'],'state':run_state,'run_id':r['id'] if r['op'] in ('train','decision') else r['parent'],'error':r['error']})
             for s in c.execute('SELECT content FROM island_attempts'):

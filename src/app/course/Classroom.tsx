@@ -1,6 +1,7 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
-import {BookOpen,LogOut,Plus,Radio,Users,LibraryBig} from "lucide-react";
+import {BookOpen,LogOut,Plus,Radio,Users,LibraryBig,Orbit} from "lucide-react";
+import CourseCompanion from "@/components/CourseCompanion";
 import {course} from "@/components/wheat/lesson";
 import {api,Failure,message,phases,type Board,type Command} from "./api";
 import {Roster,Teaching} from "./Teaching";
@@ -10,20 +11,32 @@ import {Insights} from "./Insights";
 import s from "./course.module.css";
 
 type Status={setup:boolean;local:boolean};
+function destination(){
+  const q=new URLSearchParams(location.search);
+  const id=Number(q.get("room")),chapter=Number(q.get("ch"));
+  const room=Number.isSafeInteger(id)&&id>0?id:0;
+  const ch=Number.isInteger(chapter)&&chapter>0&&chapter<=13?chapter:0;
+  return {room,ch,lab:room>0&&ch===6&&q.get("lab")==="1"};
+}
+function afterLogin(){
+  if(new URLSearchParams(location.search).get("returnTo")==="planet")location.replace("/");
+  else location.replace(location.pathname+location.search);
+}
 export default function Classroom(){
   const [status,info]=useState<Status|null>(null),[b,set]=useState<Board|null>(null);
   const [error,fail]=useState(""),[offline,disconnected]=useState(false);
   const [roster,manage]=useState(false),[project,projecting]=useState(false),[lab,experiment]=useState(false);
   const [busy,wait]=useState(false),[adding,add]=useState(false),[blocked,block]=useState(false);
   const seq=useRef(0),selected=useRef({room:0,ch:0}),uid=useRef(0);
-  async function load(room=selected.current.room,ch=selected.current.ch){
+  async function load(room=selected.current.room,ch=selected.current.ch,openLab=false){
     const n=++seq.current;
     try{
       const board=await api<Board>("board?room="+room+"&ch="+ch);
       if(seq.current!==n)return;
-      if(uid.current&&uid.current!==board.user.id){location.reload();return;}
+      if(uid.current&&uid.current!==board.user.id){location.replace("/course");return;}
       uid.current=board.user.id;
       selected.current={room:board.room||0,ch:board.ch||0};
+      if(openLab&&board.user.role==="student"&&board.room===room&&board.ch===6&&board.lesson)experiment(true);
       set(board);disconnected(false);info(null);
     }catch(e){
       if(seq.current!==n)return;
@@ -35,7 +48,15 @@ export default function Classroom(){
       }else{disconnected(true);if(!b)fail(message(e));}
     }
   }
-  useEffect(()=>{void load();},[]);
+  useEffect(()=>{
+    const {room,ch,lab}=destination();
+    void load(room,ch,lab);
+  },[]);
+  useEffect(()=>{
+    if(!b?.user.id)return;
+    const url=b.room?"/course?room="+b.room+"&ch="+b.ch+(lab?"&lab=1":""):"/course";
+    if(location.pathname+location.search!==url)history.replaceState(null,"",url);
+  },[b?.user.id,b?.room,b?.ch,lab]);
   useEffect(()=>{
     if(!b?.user.id)return;
     const sync=()=>{if(!document.hidden)void load();};
@@ -60,11 +81,11 @@ export default function Classroom(){
     }catch(e){fail(message(e));return false;}
     finally{wait(false);}
   };
-  if(!b)return <div className={s.app}>{status?<Login {...status} done={()=>{fail("");void load(0,0);}}/>:
+  if(!b)return <div className={s.app}>{status?<Login {...status} done={afterLogin}/>:
     <div className={s.box}>{error||"正在连接课程中心…"}{error&&<button onClick={()=>location.reload()}>重试</button>}</div>}</div>;
   const teacher=b.user.role==="teacher",room=b.rooms.find(x=>x.id===b.room);
-  if(lab&&room&&!teacher)return <Lab b={b} close={()=>experiment(false)}/>;
-  return <div className={s.app}>
+  if(lab&&room&&!teacher)return <><Lab b={b} close={()=>experiment(false)}/><CourseCompanion b={b}/></>;
+  return <><div className={s.app}>
     <header className={s.top}>
       <strong><BookOpen/>{course}</strong>
       <span>{teacher?"教师工作台":"学生课堂"}</span>
@@ -72,7 +93,7 @@ export default function Classroom(){
       <span>{offline?"连接中断，自动重试中":room?"每 3 秒同步":""}</span>
       {!project&&<><b>{b.user.name}</b><button onClick={async()=>{
         if(blocked&&!confirm("有未保存的记录，确认退出？"))return;
-        try{await api("logout",{});location.reload();}catch(e){fail(message(e));}
+        try{await api("logout",{});location.replace("/course");}catch(e){fail(message(e));}
       }}><LogOut/>退出</button></>}
     </header>
     {error&&<div role="alert">{error}<button onClick={()=>fail("")}>关闭</button></div>}
@@ -89,9 +110,9 @@ export default function Classroom(){
           else document.querySelector("main textarea")?.scrollIntoView({block:"center"});
         }else switchView(last.room,last.ch);
       }}>继续上次学习 · 第 {b.recent.ch} 章{b.recent.lab?"实验":""}</button>}
-      {room&&<Insights key={room.id} b={b} openChapter={ch=>switchView(room.id,ch)}/>}
+      {(room||!teacher)&&<Insights key={b.room} b={b} openChapter={ch=>switchView(b.room,ch)}/>}
       {teacher&&<a href="/teacher">小麦录课</a>}
-      {teacher&&<a href="/">单机实验</a>}
+      <a href="/"><Orbit/>模力星球自主学习</a>
     </div>}
     {(!room||adding)&&<form className={s.form} onSubmit={e=>{
       e.preventDefault();void send(teacher?"create":"join",{text:String(new FormData(e.currentTarget).get("text"))});
@@ -118,5 +139,5 @@ export default function Classroom(){
         <section className={s.box}><h2>第 {b.ch} 章　{b.plans[b.ch-1].title}</h2><p>教师尚未发布这一章。发布后，任务会自动出现在这里。</p></section>}
       </main>
     </div>}
-  </div>;
+  </div>{!teacher&&<CourseCompanion b={b}/>}</>;
 }

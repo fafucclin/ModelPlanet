@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend.course_catalog import chapter, LESSONS
@@ -19,6 +19,7 @@ from backend.wheat_lesson import Inquiry, ask
 
 router = APIRouter(prefix="/course")
 SESSION = 12 * 3600
+COOKIE = "mp_session"
 DB = Path(os.getenv("FITLAB_COURSE_DB", Path(__file__).resolve().parents[1]/"data"/"classes.sqlite"))
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users(
@@ -85,7 +86,17 @@ def fingerprint(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def identity(request: Request, classroom: str = Cookie("")):
+def session_token(request: Request):
+    return request.cookies.get(COOKIE) or request.cookies.get("classroom", "")
+
+
+def issue_cookie(response, request, token, lifetime=SESSION):
+    response.set_cookie(COOKIE, token, httponly=True, samesite="strict", max_age=lifetime,
+                        secure=request.headers.get("x-course-secure") == "1", path="/")
+
+
+def identity(request: Request):
+    classroom = session_token(request)
     with database() as c:
         user = c.execute("""SELECT u.id,u.name,u.login,u.role FROM sessions s JOIN users u ON s.uid=u.id
                             WHERE token=? AND expires>?""", (fingerprint(classroom), time.time())).fetchone()
@@ -163,19 +174,20 @@ def auth(p: Login, request: Request, response: Response):
                 c.execute("INSERT INTO members VALUES(?,?)", (room,uid))
         if uid:
             c.execute("DELETE FROM attempts WHERE login=?", (login,))
-            c.execute("DELETE FROM sessions WHERE expires<=? OR token=?", (now,fingerprint(request.cookies.get("classroom",""))))
+            c.execute("DELETE FROM sessions WHERE expires<=? OR token IN (?,?)",
+                      (now,fingerprint(session_token(request)),fingerprint(request.cookies.get("classroom",""))))
             c.execute("INSERT INTO sessions VALUES(?,?,?)", (fingerprint(token), uid, now+SESSION))
     require(uid, "账号或密码不正确，请检查登录入口。", 401)
-    response.set_cookie("classroom", token, httponly=True, samesite="strict", max_age=SESSION,
-                        secure=request.headers.get("x-course-secure")=="1", path="/api/course")
+    issue_cookie(response, request, token)
     return {"ok":True}
 
 
 @router.post("/logout", dependencies=[Depends(write_guard)])
-def logout(response: Response, classroom: str = Cookie("")):
+def logout(response: Response, request: Request):
     with database(True) as c:
-        c.execute("DELETE FROM sessions WHERE token=?", (fingerprint(classroom),))
-    response.delete_cookie("classroom", path="/api/course")
+        c.execute("DELETE FROM sessions WHERE token IN (?,?)",
+                  (fingerprint(session_token(request)),fingerprint(request.cookies.get("classroom",""))))
+    response.delete_cookie(COOKIE, path="/")
     return {"ok":True}
 
 

@@ -1,5 +1,6 @@
-import {useRef,useState} from "react";
-import {ChartColumn,Download,Route,X} from "lucide-react";
+import {useEffect,useRef,useState} from "react";
+import {ChartColumn,Download,FolderOpen,Route,X} from "lucide-react";
+import UnifiedPortfolio from "@/components/UnifiedPortfolio";
 import {course} from "@/components/wheat/lesson";
 import {api,message,type Board} from "./api";
 import s from "./course.module.css";
@@ -106,7 +107,7 @@ function Report({data:d}:{data:Snapshot}){
 function Profile({data:d,go}:{data:Snapshot;go:(ch:number)=>void}){
   const {published,sum}=totals(d);
   return <>
-    <h2>我的知识画像</h2>
+    <h2>本班章节进度</h2>
     <div className={ui.metrics}>
       <div><small>已交 / 已发布</small><b>{sum("submitted")} / {published.length}</b></div>
       <div><small>离堂题答对</small><b>{sum("correct")} 章</b></div>
@@ -133,24 +134,46 @@ function Profile({data:d,go}:{data:Snapshot;go:(ch:number)=>void}){
     </div>)}
   </>;
 }
+function Chapters({room,go}:{room:number;go:(ch:number)=>void}){
+  const [data,set]=useState<Snapshot>(),[error,fail]=useState("");
+  useEffect(()=>{
+    let active=true;
+    api<Snapshot>("profile?room="+room).then(d=>{if(active)set(d);}).catch(e=>{if(active)fail(message(e));});
+    return ()=>{active=false;};
+  },[room]);
+  if(error)return <p role="alert">{error}</p>;
+  if(!data)return <p role="status">正在读取本班进度…</p>;
+  return <div className={s.app+" "+s.stack+" "+s.chapters}><Profile data={data} go={go}/></div>;
+}
+
 export function Insights({b,openChapter}:{b:Board;openChapter:(ch:number)=>void}){
-  const teacher=b.user.role==="teacher";
+  const [view,choose]=useState<"profile"|"events"|null>(null);
+  if(b.user.role==="teacher")return <TeacherReport b={b}/>;
+  return <>
+    <button onClick={()=>choose("profile")}><Route/>知识画像</button>
+    <button onClick={()=>choose("events")}><FolderOpen/>学习档案</button>
+    {view&&<UnifiedPortfolio initialTab={view} onClose={()=>choose(null)}
+      chapterView={b.room?<Chapters room={b.room} go={ch=>{choose(null);openChapter(ch);}}/>:undefined}/>}
+  </>;
+}
+
+function TeacherReport({b}:{b:Board}){
   const [data,set]=useState<Snapshot>(),[error,fail]=useState("");
   const [chapter,choose]=useState(0);
-  const scoped=chapter&&teacher&&data?{...data,chapters:data.chapters.filter(r=>r.ch===chapter)}:data;
+  const scoped=chapter&&data?{...data,chapters:data.chapters.filter(r=>r.ch===chapter)}:data;
   const dialog=useRef<HTMLDialogElement>(null),article=useRef<HTMLElement>(null);
   async function show(){
     set(undefined);fail("");dialog.current?.showModal();
-    try{set(await api<Snapshot>((teacher?"report":"profile")+"?room="+b.room));}
+    try{set(await api<Snapshot>("report?room="+b.room));}
     catch(e){fail(message(e));}
   }
   return <>
-    <button onClick={show}>{teacher?<><ChartColumn/>成果分析</>:<><Route/>知识画像</>}</button>
-    <dialog ref={dialog} className={ui.dialog} aria-label={teacher?"班级成果分析":"知识画像"}>
+    <button onClick={show}><ChartColumn/>成果分析</button>
+    <dialog ref={dialog} className={ui.dialog} aria-label="班级成果分析">
       <div className={s.spread}>
-        <strong>{teacher?"班级成果分析":"学习建议"}</strong>
+        <strong>班级成果分析</strong>
         <div className={s.row}>
-          {teacher&&data&&scoped&&<>
+          {data&&scoped&&<>
             <select aria-label="报告范围" value={chapter} onChange={e=>choose(Number(e.target.value))}>
               <option value={0}>全部章节</option>
               {data.chapters.map(r=><option key={r.ch} value={r.ch}>第 {r.ch} 章　{r.title}</option>)}
@@ -162,10 +185,9 @@ export function Insights({b,openChapter}:{b:Board;openChapter:(ch:number)=>void}
         </div>
       </div>
       <article ref={article} className={s.stack}>
-        {error?<div role="alert">{error}</div>:!scoped?"读取记录中…":teacher?<Report data={scoped}/>:
-          <Profile data={scoped} go={ch=>{dialog.current?.close();openChapter(ch);}}/>}
+        {error?<div role="alert">{error}</div>:!scoped?"读取记录中…":<Report data={scoped}/>}
       </article>
-      {teacher&&<small>报告为可离线打印的 HTML，浏览器打印可另存 PDF。导出前请确认样本量适合公开展示。</small>}
+      <small>报告为可离线打印的 HTML，浏览器打印可另存 PDF。导出前请确认样本量适合公开展示。</small>
     </dialog>
   </>;
 }

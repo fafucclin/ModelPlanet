@@ -1,0 +1,11 @@
+.menu {position:relative;flex:none}
+.menu summary,.login {color:var(--pp-brand);display:flex;align-items:center;gap:6px;cursor:pointer;font-size:14px;min-height:36px;font-weight:650;list-style:none;text-decoration:none}
+.menu summary::-webkit-details-marker{display:none}
+.menu summary span{max-width:8em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.menu section{position:absolute;z-index:32;top:calc(100% + 6px);right:0;background:white;color:#30223f;border:1px solid #e3dcee;box-shadow:0 14px 35px #30223f23;border-radius:16px;width:236px;max-width:calc(100vw - 24px);padding:16px 10px 10px}
+.menu strong,.menu small{display:block;white-space:normal;overflow-wrap:anywhere;margin:0 10px 4px;line-height:1.55}
+.menu small{color:#685b75;font-size:13px;padding-bottom:12px;border-bottom:1px solid #eee8f5}
+.menu section button{display:flex;align-items:center;gap:9px;cursor:pointer;color:inherit;background:none;border:0;width:100%;text-align:left;padding:11px;border-radius:8px;font-size:15px}
+.menu button:hover,.menu button:focus-visible{background:var(--pp-soft);color:var(--pp-brand)}
+.menu summary:focus-visible,.login:focus-visible,.menu button:focus-visible{outline:2px solid var(--pp-brand);outline-offset:2px}
+@media(max-width:950px){.menu summary span{display:none}.menu section{position:fixed;top:64px;right:12px}}

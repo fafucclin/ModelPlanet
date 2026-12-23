@@ -1,4 +1,5 @@
 "use client";
+import {accountStorage} from '@/lib/account-scope';
 import { useEffect, useRef, useState } from "react";
 import { api, type Parameters, type Result } from "@/lib/experiment";
 import {
@@ -29,10 +30,10 @@ export function useLearningJourney(
     setWorking(false);
     setAttempt(null);
     setError("");
-    const id = localStorage.getItem(storageKey(params.scene));
+    const id = accountStorage().getItem(storageKey(params.scene));
     if (!id) {
       const draft = readLearningDraft(
-        localStorage.getItem(draftKey(params.scene)),
+        accountStorage().getItem(draftKey(params.scene)),
       );
       if (draft?.scene === params.scene) onRestore(draft);
       setReady(true);
@@ -83,8 +84,8 @@ export function useLearningJourney(
         controller.signal,
       );
       if (controller.signal.aborted) return;
-      localStorage.setItem(storageKey(params.scene), value.id);
-      localStorage.removeItem(draftKey(params.scene));
+      accountStorage().setItem(storageKey(params.scene), value.id);
+      accountStorage().removeItem(draftKey(params.scene));
       setAttempt(value);
     } catch (e) {
       if ((e as Error).name !== "AbortError") setError((e as Error).message);
@@ -147,9 +148,9 @@ export function useLearningJourney(
   function reset(scene = params.scene) {
     operation.current?.abort();
     setWorking(false);
-    localStorage.removeItem(storageKey(scene));
-    localStorage.removeItem(draftKey(scene));
-    localStorage.setItem("fitlab-current-scene-v1", scene);
+    accountStorage().removeItem(storageKey(scene));
+    accountStorage().removeItem(draftKey(scene));
+    accountStorage().setItem("fitlab-current-scene-v1", scene);
     setAttempt(null);
     setError("");
   }
@@ -168,7 +169,7 @@ export function useLearningJourney(
         );
         if (controller.signal.aborted) return false;
         reset(value.parameters.scene);
-        localStorage.setItem(
+        accountStorage().setItem(
           draftKey(value.parameters.scene),
           JSON.stringify(value.parameters),
         );
@@ -180,9 +181,9 @@ export function useLearningJourney(
           controller.signal,
         );
         if (controller.signal.aborted) return false;
-        localStorage.setItem(storageKey(value.parameters.scene), value.id);
-        localStorage.removeItem(draftKey(value.parameters.scene));
-        localStorage.setItem("fitlab-current-scene-v1", value.parameters.scene);
+        accountStorage().setItem(storageKey(value.parameters.scene), value.id);
+        accountStorage().removeItem(draftKey(value.parameters.scene));
+        accountStorage().setItem("fitlab-current-scene-v1", value.parameters.scene);
         setAttempt(value);
         onRestore(value.last_parameters || value.parameters);
       }

@@ -1,4 +1,5 @@
 "use client";
+import {accountStorage} from '@/lib/account-scope';
 import {useEffect,useState} from 'react';
 import {fmt,type Inspection,type Result} from '@/lib/planet';
 import PlanetPortal from './PlanetPortal';
@@ -9,8 +10,8 @@ export function MechanismStarter({kind}:{kind:string}){
 
 function useSceneFocus(key:string,values:string[]){
  const [selected,setSelected]=useState(''),[notice,setNotice]=useState('');const identity=JSON.stringify(values);
- useEffect(()=>{let saved='';try{saved=localStorage.getItem(key)||'';}catch{}const available=JSON.parse(identity) as string[];const next=available.includes(saved)?saved:available[0]||'';setSelected(next);setNotice(saved&&!available.includes(saved)?'原观察项已不在当前结果中，已选取首项。':'');try{localStorage.setItem(key,next);}catch{}},[key,identity]);
- function select(value:string){setSelected(value);setNotice('');try{localStorage.setItem(key,value);}catch{}}
+ useEffect(()=>{let saved='';try{saved=accountStorage().getItem(key)||'';}catch{}const available=JSON.parse(identity) as string[];const next=available.includes(saved)?saved:available[0]||'';setSelected(next);setNotice(saved&&!available.includes(saved)?'原观察项已不在当前结果中，已选取首项。':'');try{accountStorage().setItem(key,next);}catch{}},[key,identity]);
+ function select(value:string){setSelected(value);setNotice('');try{accountStorage().setItem(key,value);}catch{}}
  return {selected:values.includes(selected)?selected:values[0]||'',select,notice};
 }
 function focusScope(result:Result,kind:string){return `modelplanet-scene-${kind}-${result.spec.dataset}-${result.spec.model}-${result.spec.session_id}`;}

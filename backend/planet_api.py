@@ -8,6 +8,8 @@ import threading
 import time
 import uuid
 from contextlib import contextmanager
+from contextvars import copy_context
+from backend.account_scope import account_dir, scope_key
 from datetime import datetime,timezone
 from pathlib import Path
 from fastapi import APIRouter,HTTPException,Request
@@ -20,6 +22,16 @@ from backend import coach,transfer_assessment as assessment,legacy_roles
 ARTIFACTS=Path(__file__).resolve().parents[1]/'artifacts/local/modelplanet'
 GATE=threading.Semaphore(1)
 CANCEL={}
+
+
+def job_key(key):
+    # An archived run can be restored into more than one personal store.
+    return key if scope_key() == "guest" else (scope_key(), key)
+
+
+def running(key):
+    event = CANCEL.get(job_key(key))
+    return event is not None and not event.is_set()
 
 
 def now():return datetime.now(timezone.utc).isoformat()
@@ -72,21 +84,21 @@ def make_router(connect,archive_services=None):
     def artifact_for(run):
         key=run.get('_artifact',run['id'])
         if len(key)!=32 or any(c not in '0123456789abcdef' for c in key):raise HTTPException(409,'模型缓存标识无效，请重新训练。')
-        path=ARTIFACTS/f'{key}.joblib'
+        path=account_dir(ARTIFACTS)/f'{key}.joblib'
         if not path.exists():raise HTTPException(409,'本机模型缓存尚未恢复，请用此配置重新训练。')
         return path
 
     def launch(s,d,sp,operation='train',source=None,extra=None,existing_id=None):
         if sum(1 for e in CANCEL.values() if not e.is_set())>8:raise HTTPException(429,'等待的实验较多，请先取消不需要的运行。')
         key=existing_id or uuid.uuid4().hex;extra=extra or {}
-        path=ARTIFACTS/f'{key}.joblib' if operation=='train' else artifact_for(source)
-        ARTIFACTS.mkdir(parents=True,exist_ok=True)
+        path=account_dir(ARTIFACTS)/f'{key}.joblib' if operation=='train' else artifact_for(source)
+        account_dir(ARTIFACTS).mkdir(parents=True,exist_ok=True)
         fit_spec=s.model_dump();fit_spec.pop('decision',None);fit_spec.pop('prediction',None);fit_spec.pop('assisted',None)
         run={'id':key,'created_at':now(),'updated_at':now(),'state':'queued','phase':'等待计算资源','operation':operation,
             'spec':s.model_dump(),'dataset_title':d['title'],'dataset_version':d['version'],'source_id':source['id'] if source else None,
             'fit_fingerprint':engine.hash_config(fit_spec),'result':None,'error':None,'_split':engine.safe_json(sp),
             '_artifact':key if operation in ('train','decision') else source.get('_artifact',source['id'])}
-        event=threading.Event();CANCEL[key]=event
+        event=threading.Event();CANCEL[job_key(key)]=event
         with db() as c:
             old=c.execute('SELECT content FROM planet_runs WHERE id=?',(key,)).fetchone()
             session=c.execute('SELECT content FROM planet_sessions WHERE id=?',(s.session_id,)).fetchone()
@@ -94,7 +106,7 @@ def make_router(connect,archive_services=None):
             save(c,'planet_runs',run)
         payload={'dataset':d,'spec':s.model_dump(),'split':engine.safe_json(sp)}
         if operation=='decision':
-            payload['base_result']=source['result'];extra['_destination']=str(ARTIFACTS/f'{key}.joblib')
+            payload['base_result']=source['result'];extra['_destination']=str(account_dir(ARTIFACTS)/f'{key}.joblib')
         def execute():
             with GATE:
                 if event.is_set():update(key,state='cancelled',phase='已取消');return
@@ -161,7 +173,8 @@ def make_router(connect,archive_services=None):
                     if process.is_alive():process.join(.5)
                     if process.is_alive():process.terminate();process.join(2)
                     out.close();event.set()
-        threading.Thread(target=execute,daemon=True).start()
+        # Preserve the account after the HTTP request has returned to the user.
+        threading.Thread(target=copy_context().run,args=(execute,),daemon=True).start()
         return public(run)
 
     @router.get('/catalog')
@@ -222,14 +235,14 @@ def make_router(connect,archive_services=None):
     def get_run(key:str):
         with db() as c:
             run=load(c,'planet_runs',key)
-            if run['state'] in ('queued','running') and (key not in CANCEL or CANCEL[key].is_set()):
+            if run['state'] in ('queued','running') and not running(key):
                 run.update(state='failed',phase='上次计算被服务重启中断',error='可以保留这份配置重新训练。');save(c,'planet_runs',run)
             return public(run)
 
     @router.post('/runs/{key}/cancel')
     def cancel(key:str):
         with db() as c:r=load(c,'planet_runs',key)
-        if key in CANCEL and r['state'] in ('queued','running'):CANCEL[key].set()
+        if running(key) and r['state'] in ('queued','running'):CANCEL[job_key(key)].set()
         return {'requested':True,'state':r['state']}
 
     @router.get('/provenance')

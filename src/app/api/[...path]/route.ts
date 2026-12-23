@@ -6,12 +6,16 @@ async function proxy(request: Request, context: {params: Promise<{path:string[]}
   const url = `${origin}/${path.map(encodeURIComponent).join("/")}${new URL(request.url).search}`;
   try {
     const headersToForward:Record<string,string>={"Content-Type":request.headers.get("Content-Type") || "application/json"};
+    if (request.method === 'POST' && request.headers.get('sec-fetch-site') === 'cross-site')
+      return Response.json({detail:"请从本平台提交。"},{status:403});
+    headersToForward["Cookie"]=request.headers.get("cookie")||"";
+    if(request.headers.get("x-course-access")==="student")headersToForward["X-Course-Access"]="student";
+    const scope=request.headers.get("x-learner-scope");
+    if(scope)headersToForward["X-Learner-Scope"]=scope;
     if (path[0]==="course") {
       if(request.method==="POST" && (request.headers.get("X-Course-Action")!=="1" ||
         request.headers.get("sec-fetch-site")==="cross-site"))return Response.json({detail:"请从课程页提交。"},{status:403});
       headersToForward["X-Course-Action"]="1";
-      headersToForward["Cookie"]=request.headers.get("cookie")||"";
-      if(request.headers.get("x-course-access")==="student")headersToForward["X-Course-Access"]="student";
       if(request.headers.get("x-course-secure")==="1")headersToForward["X-Course-Secure"]="1";
     }
     if(path[0]==='learning-archive'&&request.headers.get('X-ModelPlanet-Archive')==='1')headersToForward['X-ModelPlanet-Archive']='1';

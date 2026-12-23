@@ -1,4 +1,5 @@
 "use client";
+import {accountStorage} from './account-scope.ts';
 import {useEffect,useRef,useState} from 'react';
 import {api} from './experiment';
 import {cachedInspection} from './inspection';
@@ -12,10 +13,10 @@ export function useMechanismExperiment(model:Model,dataset:Dataset,catalog:Catal
  const [comparison,setComparison]=useState<MechanismComparison|null>(null),[quiz,setQuiz]=useState<Quiz|null>(null),[forecast,setForecast]=useState<Forecast|''>('');
  const [busy,setBusy]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState('');const controller=useRef<AbortController|null>(null),ticket=useRef(0),active=useRef<string|null>(null);
  const store=`modelplanet-mechanism-${model.id}-v1`,guided=['knn_c','ridge'].includes(model.id);
- const persist=(r:Job,a:Job,q:Quiz|null,row=inspection?.row)=>{try{localStorage.setItem(store,JSON.stringify({run:r.id,anchor:a.id,quiz:q?.id||null,row}));}catch{}};
+ const persist=(r:Job,a:Job,q:Quiz|null,row=inspection?.row)=>{try{accountStorage().setItem(store,JSON.stringify({run:r.id,anchor:a.id,quiz:q?.id||null,row}));}catch{}};
  const valid=(r:Job)=>r.state==='completed'&&!!r.result&&r.spec.model===model.id&&r.spec.dataset===dataset.id;
  useEffect(()=>{let live=true;const id=++ticket.current;let saved:{run:string;anchor:string;quiz?:string;row?:string}|null=null;
-  try{const raw=localStorage.getItem(store);saved=raw&&/^[0-9a-f]{32}$/.test(raw)?{run:raw,anchor:raw}:raw?JSON.parse(raw):null;}catch{}
+  try{const raw=accountStorage().getItem(store);saved=raw&&/^[0-9a-f]{32}$/.test(raw)?{run:raw,anchor:raw}:raw?JSON.parse(raw):null;}catch{}
   if(saved&&/^[0-9a-f]{32}$/.test(saved.run)&&/^[0-9a-f]{32}$/.test(saved.anchor)){const s=saved;controller.current=new AbortController();const signal=controller.current.signal;setBusy('恢复本模型的实验');void Promise.all([api<Job>('/lab/runs/'+s.run),api<Job>('/lab/runs/'+s.anchor)]).then(async([r,a])=>{
    if(!live||id!==ticket.current||!valid(r)||!valid(a))return;
    const c=r.id===a.id?null:await api<MechanismComparison>('/lab/compare',{a:a.id,b:r.id});

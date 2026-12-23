@@ -34,6 +34,7 @@
 .auth>p,.form>p{color:var(--muted)}
 .form{width:min(92%,620px);padding:32px;margin:5vh auto;border-radius:15px}
 .stack,.box,.answers{display:flex;flex-direction:column;gap:16px;min-width:0}
+.app.chapters{min-height:0;background:white}
 .top{padding:11px 3vw;background:var(--ink);color:white}
 .top strong{font-size:1.24em}
 .top span{font-size:.9em;color:#d0eee9}

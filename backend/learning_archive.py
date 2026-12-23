@@ -14,6 +14,8 @@ from fastapi import APIRouter,HTTPException,Depends
 from fastapi.responses import Response
 from starlette.requests import Request
 from backend import backup,planet_api,study_api
+from backend.account_scope import account_dir, scope_key
+from weakref import WeakValueDictionary
 
 ARCHIVE_DIR=Path(__file__).resolve().parents[1]/'artifacts/local/learning-archives'
 MAX_BYTES=32*1024*1024
@@ -67,6 +69,22 @@ class ArchiveGate:
             with self.lock:self.exclusive=False
 
 gate=ArchiveGate()
+_gates=WeakValueDictionary()
+_gate_lock=threading.Lock()
+
+
+def current_gate():
+    # A restore blocks only writes for that learner, including in another tab.
+    key=scope_key()
+    if key=="guest":
+        return gate
+    with _gate_lock:
+        mutex=_gates.get(key)
+        if mutex is None:
+            mutex=ArchiveGate()
+            _gates[key]=mutex
+        return mutex
+
 
 class SnapshotConnection(sqlite3.Connection):
     def __exit__(self,*args):
@@ -101,10 +119,10 @@ def summary(value):
 
 @contextmanager
 def snapshot(connect):
-    ARCHIVE_DIR.mkdir(parents=True,exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix='stage-',dir=ARCHIVE_DIR) as folder:
+    account_dir(ARCHIVE_DIR).mkdir(parents=True,exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='stage-',dir=account_dir(ARCHIVE_DIR)) as folder:
         work=Path(folder).resolve()
-        if not work.is_relative_to(ARCHIVE_DIR.resolve()):raise RuntimeError('Archive staging path is outside its private root')
+        if not work.is_relative_to(account_dir(ARCHIVE_DIR).resolve()):raise RuntimeError('Archive staging path is outside its private root')
         path=work/'learning.sqlite'
         with closing(connect()) as source,closing(sqlite3.connect(path)) as dest:source.backup(dest)
         def staging():
@@ -137,8 +155,8 @@ def rebuild(staging,svc,value):
         raise HTTPException(422,'档案未通过校验，当前学习记录没有改变。') from None
 
 def save_before(value):
-    key=uuid.uuid4().hex;path=(ARCHIVE_DIR/(key+'.json')).resolve()
-    if not path.is_relative_to(ARCHIVE_DIR.resolve()):raise RuntimeError('Archive path is outside its private root')
+    key=uuid.uuid4().hex;path=(account_dir(ARCHIVE_DIR)/(key+'.json')).resolve()
+    if not path.is_relative_to(account_dir(ARCHIVE_DIR).resolve()):raise RuntimeError('Archive path is outside its private root')
     path.write_bytes(encoded(value));return key
 
 def apply(connect,staging,before,scope):
@@ -172,10 +190,10 @@ def make_router(connect):
         return {'generation':state['generation'],'scope':state['scope'],'has_previous':bool(state.get('backup'))}
     @router.post('/export')
     def export(request:dict):
-        with gate.reserve(connect),snapshot(connect) as (_stage,svc):return package(svc,request.get('client_state',{}))
+        with current_gate().reserve(connect),snapshot(connect) as (_stage,svc):return package(svc,request.get('client_state',{}))
     @router.post('/preview')
     def preview(request:dict):
-        with gate.reserve(connect),snapshot(connect) as (stage,svc):
+        with current_gate().reserve(connect),snapshot(connect) as (stage,svc):
             value=rebuild(stage,svc,request.get('archive',{}));return {'summary':summary(value),'created_at':value['created_at']}
     def import_value(value,local):
         with snapshot(connect) as (stage,svc):
@@ -184,12 +202,12 @@ def make_router(connect):
     @router.post('/import')
     def import_archive(request:dict):
         if request.get('confirmed') is not True:raise HTTPException(422,'请先确认恢复这份学习档案。')
-        with gate.reserve(connect):return import_value(request.get('archive',{}),client_state(request.get('current_client_state',{})))
+        with current_gate().reserve(connect):return import_value(request.get('archive',{}),client_state(request.get('current_client_state',{})))
     @router.post('/reset')
     def reset(request:dict):
         scope=request.get('scope','progress')
         if request.get('confirmed') is not True or scope not in ('progress','all'):raise HTTPException(422,'请选择并确认重置范围。')
-        with gate.reserve(connect),snapshot(connect) as (stage,svc):
+        with current_gate().reserve(connect),snapshot(connect) as (stage,svc):
             before=package(svc,request.get('client_state',{}))
             with stage() as c:
                 for table in TABLES if scope=='all' else PROGRESS:c.execute(f'DELETE FROM {table}')
@@ -199,10 +217,10 @@ def make_router(connect):
     @router.post('/undo')
     def undo(request:dict):
         if request.get('confirmed') is not True:raise HTTPException(422,'请确认恢复上次操作前的档案。')
-        with gate.reserve(connect):
+        with current_gate().reserve(connect):
             with closing(connect()) as c,c:key=meta(c).get('backup')
             if not key or not re.fullmatch(r'[0-9a-f]{32}',key):raise HTTPException(404,'还没有可恢复的上次档案。')
-            path=ARCHIVE_DIR/(key+'.json')
+            path=account_dir(ARCHIVE_DIR)/(key+'.json')
             if not path.is_file():raise HTTPException(404,'上次档案不在本机，请使用已导出的学习档案。')
             return import_value(json.loads(path.read_bytes()),client_state(request.get('current_client_state',{})))
     return router

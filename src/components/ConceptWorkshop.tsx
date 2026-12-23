@@ -1,4 +1,5 @@
 "use client";
+import {accountStorage} from '@/lib/account-scope';
 import { useEffect, useState } from "react";
 import SceneArtwork from "./SceneArtwork";
 import ConceptIsland from "./ConceptIsland";
@@ -149,7 +150,7 @@ export default function ConceptWorkshop({
   }, [ready, launch, onLaunchConsumed]);
   useEffect(() => {
     const saved = readConceptInput(
-      localStorage.getItem("fitlab-concept-session-v1"),
+      accountStorage().getItem("fitlab-concept-session-v1"),
     );
     const wanted = launch ?? saved?.panel ?? conceptDefaults.panel;
     const progress = readProgress(wanted);
@@ -162,7 +163,7 @@ export default function ConceptWorkshop({
   }, []);
   useEffect(() => {
     if (ready)
-      localStorage.setItem("fitlab-concept-session-v1", JSON.stringify(input));
+      accountStorage().setItem("fitlab-concept-session-v1", JSON.stringify(input));
     setCopyStatus("");
   }, [ready, input]);
   const panel = panels.find((row) => row.id === input.panel)!;

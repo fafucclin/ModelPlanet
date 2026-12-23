@@ -1,4 +1,5 @@
 "use client";
+import {accountStorage} from '@/lib/account-scope';
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight, BookOpen, Check, Compass, Eye, FlaskConical, History, Lightbulb, LoaderCircle, RotateCcw, Sparkles, Target } from "lucide-react";
 import { api } from "@/lib/experiment";
@@ -59,8 +60,8 @@ export default function IslandJourney({ panel, input, selected, pending, onApply
   useEffect(() => {
     const abort = new AbortController();
     try {
-      setIntro(localStorage.getItem("fitlab-island-intro-v13") !== "seen");
-      const id = !launch && learningReference(localStorage.getItem(storageKey(panel)));
+      setIntro(accountStorage().getItem("fitlab-island-intro-v13") !== "seen");
+      const id = !launch && learningReference(accountStorage().getItem(storageKey(panel)));
       if (id) api<IslandAttempt>(`/islands/attempts/${id}`, undefined, abort.signal)
         .then(setSaved).catch(e => { if (e.name !== "AbortError") setError(e.message); });
     } catch { setError("浏览器无法保存续接入口，本轮仍可学习。"); }
@@ -82,7 +83,7 @@ export default function IslandJourney({ panel, input, selected, pending, onApply
     const d: IslandDraft = {id:attempt.id,stage:attempt.stage as IslandDraft["stage"],parameters:input,selected,
       choice,confidence,reason,transfer_choice:transferChoice,transfer_reason:transferReason,planned_alpha:plannedAlpha,client_updated_at:new Date().toISOString()};
     draftRef.current=d;
-    try { localStorage.setItem(draftKey(d.id),JSON.stringify(d)); } catch { setSaveError("本页草稿未能保存到浏览器，请使用暂存按钮确认服务端保存。"); }
+    try { accountStorage().setItem(draftKey(d.id),JSON.stringify(d)); } catch { setSaveError("本页草稿未能保存到浏览器，请使用暂存按钮确认服务端保存。"); }
     draftTimer.current=setTimeout(()=>void persistDraft(d),350);
   }, [attempt?.id,attempt?.stage,inputKey(input),selected,choice,confidence,reason,transferChoice,transferReason,plannedAlpha]);
 
@@ -95,7 +96,7 @@ export default function IslandJourney({ panel, input, selected, pending, onApply
   function remember(value: IslandAttempt) {
     setAttempt(value);
     workspaceChanged();
-    try { localStorage.setItem(storageKey(panel), value.id); } catch { setError("学习记录已在本机服务保存，浏览器续接入口未能保存。"); }
+    try { accountStorage().setItem(storageKey(panel), value.id); } catch { setError("学习记录已在本机服务保存，浏览器续接入口未能保存。"); }
   }
   async function run<T>(label: string, url: string, body: object | undefined, accept: (value: T) => void) {
     controller.current?.abort();
@@ -124,13 +125,13 @@ export default function IslandJourney({ panel, input, selected, pending, onApply
     if (!active || choice === null) return;
     void run<IslandAttempt>("保存预测", `/islands/attempts/${active.id}/predict`, { choice, confidence, reason, ...(task?.investigation?{planned_alpha:plannedAlpha}:{}) }, value => {
       remember(value); apply(value.task.before_parameters, value.task.row ?? value.task.selected, true);
-      setIntro(false); try { localStorage.setItem("fitlab-island-intro-v13", "seen"); } catch { /* preference only */ }
+      setIntro(false); try { accountStorage().setItem("fitlab-island-intro-v13", "seen"); } catch { /* preference only */ }
     });
   }
   function restore(value: IslandAttempt) {
     remember(value); setSaved(null); setPlan(null); setActionHistory([]); setMotion(0);
     let local: IslandDraft | null = null;
-    try { local=readIslandDraft(localStorage.getItem(draftKey(value.id))); } catch {}
+    try { local=readIslandDraft(accountStorage().getItem(draftKey(value.id))); } catch {}
     const d=preferredDraft(value,local);
     setChoice(value.prediction?.choice ?? d?.choice ?? null);setConfidence(value.prediction?.confidence ?? d?.confidence ?? 2);
     setReason(value.prediction?.reason ?? d?.reason ?? "");
@@ -159,7 +160,7 @@ export default function IslandJourney({ panel, input, selected, pending, onApply
 
     {!active && <>
       {intro && <div className="island-first-step"><BookOpen size={24} /><p>先猜一次，亲手试试，再去新数据里检验。</p>
-        <button className="text-button" onClick={() => { setIntro(false); try { localStorage.setItem("fitlab-island-intro-v13", "seen"); } catch {} }}>知道了，收起引导</button></div>}
+        <button className="text-button" onClick={() => { setIntro(false); try { accountStorage().setItem("fitlab-island-intro-v13", "seen"); } catch {} }}>知道了，收起引导</button></div>}
       {saved && <div className="island-resume-line"><p>{saved.stage === "complete" ? "上次的发现可以回看" : "上次的学习还在"}</p>
         <button className="button secondary" disabled={isLocked} onClick={() => restore(saved)}><History size={20} />{saved.stage === "complete" ? "回看发现" : "继续学习"}</button></div>}
       <p className="island-learning-lead">{({error:"训练拟合得更好，新数据也会更好吗？", sensitivity:"一枚路钉，会更牵动哪条路？", regularization:"枝条收起来，远处就更准吗？", forest:"救回一件包裹，整体就更好吗？"})[panel]}</p>

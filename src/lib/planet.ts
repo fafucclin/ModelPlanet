@@ -1,3 +1,4 @@
+import {randomId} from './account-scope.ts';
 import {api} from './experiment';
 
 export type Value=string|number|boolean|null;
@@ -35,7 +36,7 @@ export type Preview={counts:Record<string,number>;classes:string[][];distributio
 
 export function freshDraft(d:Dataset):Draft{return{dataset:d.id,features:d.features.map(f=>f.id),targets:d.targets.map(t=>t.id),task:d.task,featureTypes:{},
  cleaning:{numeric:'',constant:'',categorical:d.features.some(f=>f.kind==='categorical')?'':'keep',encoding:'onehot',scale:'',deduplicate:'',drop_missing:false,outlier:'none',outlier_value:'',degree:'1',pollution:''},
- split:{train:'',validation:'',test:'',strategy:'',keep_test:true},seed:'',model:'',parameters:{},fraction:'',positive:'',prediction:'',session:crypto.randomUUID().replaceAll('-',''),assisted:false};}
+ split:{train:'',validation:'',test:'',strategy:'',keep_test:true},seed:'',model:'',parameters:{},fraction:'',positive:'',prediction:'',session:randomId(),assisted:false};}
 
 function numeric(raw:unknown,label:string,min:number,max:number,integer=false){
  if(raw===null||raw===undefined||typeof raw==='boolean'||String(raw).trim()==='')throw Error(`请填写${label}。`);

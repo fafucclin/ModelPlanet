@@ -1,4 +1,5 @@
 "use client";
+import {accountStorage} from '@/lib/account-scope';
 import SceneArtwork from "./SceneArtwork";
 import ForestDelivery from "./ForestDelivery";
 import type { IslandLaunch, NextLesson } from "@/lib/island-learning";
@@ -142,7 +143,7 @@ export default function ClassificationLab({
   }, [ready, launch, onLaunchConsumed]);
   useEffect(() => {
     const saved = readClassInput(
-      localStorage.getItem("fitlab-classification-session-v1"),
+      accountStorage().getItem("fitlab-classification-session-v1"),
     );
     const progress = readProgress("forest");
     if (!launch && progress?.kind === "forest" && progress.active) {
@@ -154,7 +155,7 @@ export default function ClassificationLab({
   }, []);
   useEffect(() => {
     if (ready)
-      localStorage.setItem(
+      accountStorage().setItem(
         "fitlab-classification-session-v1",
         JSON.stringify(input),
       );

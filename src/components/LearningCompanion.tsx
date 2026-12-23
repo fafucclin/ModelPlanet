@@ -1,4 +1,5 @@
 "use client";
+import {accountStorage} from '@/lib/account-scope';
 import { useEffect, useState } from "react";
 import PetAvatar from "./planet/PetAvatar";
 import { Pause, Play, BadgeCheck, Compass, BookmarkCheck } from "lucide-react";
@@ -19,7 +20,7 @@ export default function LearningCompanion({
   useEffect(() => {
     const read = () => {
       try {
-        setMotion(localStorage.getItem("fitlab-companion-motion-v1") !== "off");
+        setMotion(accountStorage().getItem("fitlab-companion-motion-v1") !== "off");
       } catch {
         setMotion(true);
       }
@@ -36,7 +37,7 @@ export default function LearningCompanion({
     const next = !motion;
     setMotion(next);
     try {
-      localStorage.setItem("fitlab-companion-motion-v1", next ? "on" : "off");
+      accountStorage().setItem("fitlab-companion-motion-v1", next ? "on" : "off");
       window.dispatchEvent(new Event("fitlab-companion-preference"));
     } catch {}
   }

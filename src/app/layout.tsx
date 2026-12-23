@@ -1,3 +1,4 @@
+import AccountBoundary from '@/components/AccountBoundary';
 import type { Metadata } from "next";
 import "./globals.css";
 import "./datasets.css";
@@ -29,7 +30,7 @@ export default function RootLayout({
 }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="zh-CN">
-      <body>{children}</body>
+      <body><AccountBoundary>{children}</AccountBoundary></body>
     </html>
   );
 }

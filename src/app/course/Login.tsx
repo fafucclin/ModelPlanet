@@ -18,6 +18,7 @@ export function Login({setup,local,done}:{setup:boolean;local:boolean;done:()=>v
     <div className={s.auth}>
       <div className={s.row}><GraduationCap/><h2>{mode==="setup"?"设置首位教师":mode==="register"?"加入教学班":"登录课堂"}</h2></div>
       <p>{mode==="setup"?"首次使用，请在教师电脑上创建管理账号。":mode==="register"?"请使用教师提供的班级邀请码。":local?"教师和学生均可登录。":"学生专用入口，请用课堂账号登录。"}</p>
+      <p>一个账号通用课堂和自主学习，实验记录与知识画像可在两处查看。</p>
       <form key={mode} className={s.stack} onSubmit={async e=>{
         e.preventDefault();setBusy(true);setError("");
         const fields=Object.fromEntries(new FormData(e.currentTarget));
@@ -31,7 +32,7 @@ export function Login({setup,local,done}:{setup:boolean;local:boolean;done:()=>v
         <button className={s.primary} disabled={busy}>{busy?"正在验证…":mode==="setup"?"创建教师账号":mode==="register"?"注册并加入班级":"登录"}<ArrowRight/></button>
       </form>
       {!setup&&<button className={s.link} onClick={()=>{setMode(mode==="login"?"register":"login");setError("");}}>{mode==="login"?"学生首次注册":"已有账号，返回登录"}</button>}
-      {local&&<a href="/">返回单机实验与录课</a>}
+      {local&&<a href="/">返回模力星球</a>}
     </div>
   </div>
 }

@@ -1,4 +1,5 @@
 "use client";
+import {accountStorage} from '@/lib/account-scope';
 import {
   useEffect,
   useRef,
@@ -46,10 +47,10 @@ export function useClassPlay(
     [referenceError, setReferenceError] = useState("");
   const referenceRequest = useRef<AbortController | null>(null);
   useEffect(() => {
-    const saved = readPlayDraft(localStorage.getItem("fitlab-class-play-v1"));
+    const saved = readPlayDraft(accountStorage().getItem("fitlab-class-play-v1"));
     if (saved) setGame(saved);
     const reference = readClassInput(
-      localStorage.getItem("fitlab-class-reference-v1"),
+      accountStorage().getItem("fitlab-class-reference-v1"),
     );
     if (reference) {
       const controller = new AbortController();
@@ -79,7 +80,7 @@ export function useClassPlay(
   }, [key, ready]);
   useEffect(() => {
     if (ready && game.key === key)
-      localStorage.setItem("fitlab-class-play-v1", JSON.stringify(game));
+      accountStorage().setItem("fitlab-class-play-v1", JSON.stringify(game));
   }, [game, key, ready]);
   const matched = !!result && !pending && classKey(result.parameters) === key;
   const found =
@@ -131,7 +132,7 @@ export function useClassPlay(
       setReferenceLoading(false);
       setReferenceError("");
       setSnapshot(result);
-      localStorage.setItem(
+      accountStorage().setItem(
         "fitlab-class-reference-v1",
         JSON.stringify(result.parameters),
       );
@@ -154,7 +155,7 @@ export function useClassPlay(
     setReferenceLoading(false);
     setReferenceError("");
     setSnapshot(null);
-    localStorage.removeItem("fitlab-class-reference-v1");
+    accountStorage().removeItem("fitlab-class-reference-v1");
   }
   return {
     mode: game.mode,

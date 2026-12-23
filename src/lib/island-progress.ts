@@ -1,3 +1,4 @@
+import {accountStorage} from './account-scope.ts';
 import {
   readConceptInput,
   conceptKey,
@@ -158,7 +159,7 @@ export function readForestDraft(raw: string | null): ForestDraft | null {
 export function readProgress(id: ChallengeId): ChallengeDraft | null {
   if (typeof window === "undefined") return null;
   try {
-    const raw = localStorage.getItem(prefix + id);
+    const raw = accountStorage().getItem(prefix + id);
     const draft =
       id === "forest" ? readForestDraft(raw) : readConceptDraft(raw);
     return draft && (draft.kind === "forest" || draft.current.panel === id)
@@ -174,7 +175,7 @@ export function saveProgress(draft: ChallengeDraft) {
       draft.kind === "forest" ? readForestDraft(raw) : readConceptDraft(raw);
   if (!clean) return false;
   try {
-    localStorage.setItem(
+    accountStorage().setItem(
       prefix + (clean.kind === "forest" ? "forest" : clean.current.panel),
       JSON.stringify(clean),
     );

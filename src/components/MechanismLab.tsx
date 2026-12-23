@@ -1,4 +1,5 @@
 "use client";
+import {accountStorage} from '@/lib/account-scope';
 
 import { useEffect, useRef, useState } from "react";
 import {
@@ -162,11 +163,11 @@ export default function MechanismLab({section="concepts",onSectionChange,topicRe
   useEffect(()=>{
     const abort=new AbortController();
     api<Health>("/health",undefined,abort.signal).then(value=>{setHealth(value);setServiceError("");}).catch(e=>{if(e.name!=="AbortError"){setHealth(null);setServiceError(e.message);}});
-    api<WorkspaceOverview>("/workspace/overview",undefined,abort.signal).then(value=>{setWorkspaceError("");setCompleted(value.completed_scenes);localStorage.setItem("fitlab-learning-completed-v1",JSON.stringify(value.completed_scenes));}).catch(e=>{if(e.name!=="AbortError")setWorkspaceError(e.message);});
+    api<WorkspaceOverview>("/workspace/overview",undefined,abort.signal).then(value=>{setWorkspaceError("");setCompleted(value.completed_scenes);accountStorage().setItem("fitlab-learning-completed-v1",JSON.stringify(value.completed_scenes));}).catch(e=>{if(e.name!=="AbortError")setWorkspaceError(e.message);});
     return()=>abort.abort();
   },[view,workspaceRevision]);
   useEffect(() => {
-    const stored = localStorage.getItem("fitlab-current-scene-v1");
+    const stored = accountStorage().getItem("fitlab-current-scene-v1");
     const previous = scenes.find((item) => item.id === stored);
     if (previous) setParams({ ...previous.defaults });
     setSceneReady(true);
@@ -181,7 +182,7 @@ export default function MechanismLab({section="concepts",onSectionChange,topicRe
       const next = Array.from(
         new Set([...previous, journey.attempt!.parameters.scene]),
       );
-      localStorage.setItem(
+      accountStorage().setItem(
         "fitlab-learning-completed-v1",
         JSON.stringify(next),
       );
@@ -192,7 +193,7 @@ export default function MechanismLab({section="concepts",onSectionChange,topicRe
   useEffect(() => {
     try {
       const stored = JSON.parse(
-        localStorage.getItem("fitlab-learning-completed-v1") || "[]",
+        accountStorage().getItem("fitlab-learning-completed-v1") || "[]",
       );
       if (Array.isArray(stored))
         setCompleted(stored.filter((id) => scenes.some((s) => s.id === id)));
@@ -269,7 +270,7 @@ export default function MechanismLab({section="concepts",onSectionChange,topicRe
   }, [modal]);
 
   function changeScene(id: SceneId) {
-    localStorage.setItem("fitlab-current-scene-v1", id);
+    accountStorage().setItem("fitlab-current-scene-v1", id);
     setParams({ ...scenes.find((s) => s.id === id)!.defaults });
     setChartTab("fit");
     if(view!=="studio")setView("studio");

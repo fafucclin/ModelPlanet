@@ -19,6 +19,8 @@ from backend.bench_api import router as bench_router
 from backend.learning_api import make_router as learning_router
 from backend.actions import make_router as actions_router
 from backend import learning
+from backend import account_scope, course, portfolio
+from starlette.concurrency import run_in_threadpool
 from backend.concepts import router as concepts_router
 from backend.classification import router as classification_router
 from backend.islands import make_router as islands_router
@@ -31,7 +33,7 @@ from backend.wheat_lesson import router as wheat_router
 from backend.course import router as course_router
 from backend.wheat_live import router as wheat_live_router
 from backend.course_extensions import router as extensions_router
-from backend.learning_archive import make_router as archive_router,gate as archive_gate
+from backend.learning_archive import make_router as archive_router,current_gate
 
 ROOT = Path(__file__).resolve().parents[1]
 ENV_PATH = Path(os.environ.get('FITLAB_ENV_FILE', str(ROOT / 'backend' / '.env')))
@@ -41,14 +43,38 @@ for line in ENV_PATH.read_text(encoding='utf-8').splitlines() if ENV_PATH.exists
         os.environ.setdefault(key.strip(), value.strip())
 
 DB_PATH = Path(os.environ.get('FITLAB_DB', str(ROOT / 'data' / 'fitlab.sqlite')))
-app = FastAPI(title='模力星球 · 机器学习与模型识别', version='1.12.0-local')
+app = FastAPI(title='模力星球 · 机器学习与模式识别', version='1.13.0-local')
+app.add_api_route('/course/session',account_scope.session_info,methods=['GET'])
+
+
 @app.middleware('http')
-async def coordinate_archive_changes(request,call_next):
-    tracked=request.method not in ('GET','HEAD','OPTIONS')
-    if tracked and not archive_gate.enter():return JSONResponse(status_code=409,content={'detail':'学习档案正在切换，请完成后重试。'})
-    try:return await call_next(request)
-    finally:
-        if tracked:archive_gate.leave()
+async def learning_account(request, call_next):
+    path = request.url.path
+    # Anonymous live voting retains its separate, short-lived classroom tickets.
+    if path.startswith('/course/wheat-live/') or path.startswith('/wheat/'):
+        return await call_next(request)
+    account = await run_in_threadpool(account_scope.resolve, request) if course.session_token(request) else None
+    expected = request.headers.get('x-learner-scope')
+    if expected and expected != (account.scope if account else 'guest'):
+        return JSONResponse({'detail':'登录账号已变化，请刷新后重试。'}, status_code=409)
+    if not path.startswith('/course/'):
+        if not account and (not course.local(request) or request.cookies.get(course.COOKIE)):
+            return JSONResponse({'detail':'请重新登录课程账号。'}, status_code=401)
+        if path.startswith('/workspace/settings') and (not course.local(request) or
+                                                       (account and account.role == 'student')):
+            return JSONResponse({'detail':'请由教师在本机管理连接设置。'}, status_code=403)
+    with account_scope.activate(account):
+        tracked = request.method not in ('GET','HEAD','OPTIONS') and not path.startswith('/course/')
+        gate = current_gate()
+        if tracked and not gate.enter():
+            return JSONResponse(status_code=409, content={'detail':'学习档案正在切换，请完成后重试。'})
+        try:
+            return await call_next(request)
+        finally:
+            if tracked:
+                gate.leave()
+
+
 @app.exception_handler(RequestValidationError)
 async def private_validation_error(request,exc):
     return JSONResponse(status_code=422,content={'detail':[{'loc':list(e['loc']),'msg':e['msg'],'type':e['type']} for e in exc.errors()]})
@@ -59,8 +85,9 @@ app.include_router(classification_router)
 
 
 def connect():
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(DB_PATH)
+    path = account_scope.learning_path(DB_PATH)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(path, timeout=8)
     connection.row_factory = sqlite3.Row
     connection.execute('CREATE TABLE IF NOT EXISTS records (id INTEGER PRIMARY KEY, title TEXT, note TEXT, prediction TEXT, created_at TEXT, result TEXT)')
     connection.execute('CREATE TABLE IF NOT EXISTS reports (id TEXT PRIMARY KEY, content TEXT)')
@@ -83,6 +110,7 @@ app.include_router(wheat_router)
 app.include_router(course_router)
 app.include_router(wheat_live_router)
 app.include_router(extensions_router)
+app.include_router(portfolio.make_router(connect))
 app.include_router(archive_router(connect))
 
 
