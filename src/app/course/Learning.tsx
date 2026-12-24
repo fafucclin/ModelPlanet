@@ -5,8 +5,9 @@ import {type Board,type Work,api,message,phases,sequence} from "./api";
 import s from "./course.module.css";
 import {Experiment} from "./Experiment";
 import {Assessment} from "./Assessment";
+import {StudentInteractions} from "./StudentInteractions";
 
-export function Lab({b,close}:{b:Board;close:()=>void}){
+export function Lab({b,close,refresh}:{b:Board;close:()=>void;refresh:()=>void}){
   const [initial,load]=useState<PageState|null|undefined>(undefined);
   const rev=useRef(0),pending=useRef<PageState|null>(null),writing=useRef(false);
   const [label,status]=useState("连接账号…"),[error,fail]=useState("");
@@ -40,6 +41,7 @@ export function Lab({b,close}:{b:Board;close:()=>void}){
   return <>
     <div className={s.sync}>{error||label}　{b.live===6&&"课堂 · "+phases[b.stage]+"　"+b.message}
       {error&&<button onClick={()=>initial===undefined?location.reload():flush()}>重试</button>}
+      <StudentInteractions b={b} refresh={refresh}/>
       <button onClick={leave}>返回第 6 章</button></div>
     {initial!==undefined&&<WheatClass teacher={false} account={{room:b.room,aiNotice:b.ai_notice,initial,save:state=>{
       if(state===initial)return;

@@ -15,10 +15,11 @@ WHEAT_ROUTES = {
 }
 ROUTES = {
     "GET": {"course", "api/course/status", "api/course/session", "api/course/portfolio",
-            "api/course/board", "api/course/lab",
+            "api/course/board", "api/course/lab", "api/course/interactions/history",
+            "api/course/interactions/detail",
             "api/course/practice","api/course/profile","api/course/review",
             "api/wheat/data", "brand/model-planet.svg"},
-    "POST": {"api/course/auth", "api/course/logout", "api/course/control",
+    "POST": {"api/course/auth", "api/course/logout", "api/course/control", "api/course/interactions/submit",
              "api/course/work", "api/course/lab", "api/course/coach","api/course/practice","api/course/evaluate"},
 }
 

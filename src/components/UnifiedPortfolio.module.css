@@ -84,6 +84,11 @@
 .overview dl{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:12px}
 .overview dt{font-size:.875em;color:var(--muted)}
 .overview dd{font-weight:700;font-size:1.08em;margin-top:3px}
+.rounds{display:flex;flex-wrap:wrap;align-items:center;gap:3px 18px;padding:12px 0 16px;margin:-8px 0 20px;border-block:1px solid var(--line)}
+.rounds h3 svg,.rounds strong{color:var(--teal)}
+.rounds p{flex:1 1 auto;font-size:.95em}
+.rounds small{flex-basis:100%}
+.rounds button{padding-inline:4px}
 .domainHeader,.domain{
   display:grid;
   grid-template-columns:1fr 1.18fr 1.18fr 1.75fr;

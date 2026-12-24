@@ -6,6 +6,7 @@ import {course} from "@/components/wheat/lesson";
 import {api,Failure,message,phases,type Board,type Command} from "./api";
 import {Roster,Teaching} from "./Teaching";
 import {Learning,Lab} from "./Learning";
+import {StudentInteractions} from "./StudentInteractions";
 import {Login} from "./Login";
 import {Insights} from "./Insights";
 import s from "./course.module.css";
@@ -84,7 +85,7 @@ export default function Classroom(){
   if(!b)return <div className={s.app}>{status?<Login {...status} done={afterLogin}/>:
     <div className={s.box}>{error||"正在连接课程中心…"}{error&&<button onClick={()=>location.reload()}>重试</button>}</div>}</div>;
   const teacher=b.user.role==="teacher",room=b.rooms.find(x=>x.id===b.room);
-  if(lab&&room&&!teacher)return <><Lab b={b} close={()=>experiment(false)}/><CourseCompanion b={b}/></>;
+  if(lab&&room&&!teacher)return <><Lab b={b} close={()=>experiment(false)} refresh={()=>void load()}/><CourseCompanion b={b}/></>;
   return <><div className={s.app}>
     <header className={s.top}>
       <strong><BookOpen/>{course}</strong>
@@ -132,9 +133,13 @@ export default function Classroom(){
         </button>)}
       </nav>}
       <main className={s.stack} key={b.room+"-"+b.ch}>
-        {!!b.live&&!project&&<div className={s.live}><Radio/><b>第 {b.live} 章 · {phases[b.stage]}</b>
-          <span>{b.message}</span>{(b.ch!==b.live||roster)&&<button onClick={()=>switchView(b.room,b.live!)}>进入课堂</button>}</div>}
-        {roster&&teacher?<Roster b={b} send={send}/>:teacher?<Teaching b={b} send={send} busy={busy} project={project} setProject={projecting}/>:
+        {!project&&(!!b.live||!teacher)&&<div className={b.live?s.live:s.row}>
+          {!!b.live&&<><Radio/><b>第 {b.live} 章 · {phases[b.stage]}</b>
+            <span>{b.message}</span>{(b.ch!==b.live||roster)&&<button onClick={()=>switchView(b.room,b.live!)}>进入课堂</button>}</>}
+          {teacher&&b.live===b.ch&&!roster&&<button onClick={()=>document.getElementById("class-interactions")?.scrollIntoView({block:"center"})}>课堂互动</button>}
+          {!teacher&&<StudentInteractions b={b} refresh={()=>void load()}/>}
+        </div>}
+        {roster&&teacher?<Roster b={b} send={send}/>:teacher?<Teaching b={b} send={send} busy={busy} project={project} setProject={projecting} refresh={()=>void load()}/>:
         b.lesson?<Learning b={b} refresh={()=>void load()} openLab={()=>experiment(true)} block={block}/>:
         <section className={s.box}><h2>第 {b.ch} 章　{b.plans[b.ch-1].title}</h2><p>教师尚未发布这一章。发布后，任务会自动出现在这里。</p></section>}
       </main>

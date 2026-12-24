@@ -2,16 +2,17 @@
 
 import {useEffect,useRef,useState,type ReactNode} from "react";
 import {createPortal} from "react-dom";
-import {ArrowRight,BookOpen,ChevronLeft,ChevronRight,FolderOpen,GraduationCap,RefreshCw,X} from "lucide-react";
+import {ArrowRight,BookOpen,ChevronLeft,ChevronRight,FolderOpen,GraduationCap,MessagesSquare,RefreshCw,X} from "lucide-react";
 import {api,message} from "@/app/course/api";
 import s from "./UnifiedPortfolio.module.css";
 
-const sources=["教材","实训","工坊","课堂","专项","评价"] as const;
+const sources=["教材","实训","工坊","课堂","互动","专项","评价"] as const;
 type Source=typeof sources[number];
 type View="profile"|"events"|"chapters";
 type Domain={
   title:string;lessons:number;lessonTotal:number;experiments:number;mechanisms:number;
   submitted:number;published:number;correct:number;paired:number;hint:string;href:string;
+  interactions:number;draws:number;quizItems:number;quizCorrect:number;
 };
 type Portfolio={
   scope:"self"|"teacher";
@@ -20,7 +21,7 @@ type Portfolio={
   };
   domains:Domain[];
   next:{title:string;hint:string;href:string;roomLabel?:string;ch:number|null;lesson:string|null};
-  timeline:{at:number;source:Source;title:string;detail:string;href:string;roomLabel?:string}[];
+  timeline:{at:number;source:Source;title:string;detail:string;href:string;roomLabel?:string;activity?:string}[];
   timelineTotal:number;
   timelineCounts:Record<Source,number>;
 };
@@ -40,7 +41,7 @@ function Destination({href,close,children}:{href:string;close:()=>void;children:
   }}>{children}<ArrowRight size={17} aria-hidden/></a>;
 }
 
-function Portrait({data,close}:{data:Portfolio;close:()=>void}){
+function Portrait({data,close,rounds}:{data:Portfolio;close:()=>void;rounds:()=>void}){
   const {totals:t,next:n,domains}=data;
   return <>
     <section className={s.next}>
@@ -72,10 +73,19 @@ function Portrait({data,close}:{data:Portfolio;close:()=>void}){
         </dl>
       </section>
     </div>
+    {(t.interactions>0||t.draws>0)&&<section className={s.rounds}>
+      <h3><MessagesSquare size={20} aria-hidden/>课堂互动</h3>
+      <p>实名提交 <strong>{t.interactions}</strong> 轮
+        {t.quizItems>0&&<>　随堂测验答对 <strong>{t.quizCorrect} / {t.quizItems}</strong> 题</>}
+        {t.draws>0&&<>　被点名 <strong>{t.draws}</strong> 次</>}
+      </p>
+      <button onClick={rounds}>查看互动记录<ArrowRight size={17} aria-hidden/></button>
+      <small>只计已结束的实名互动。点名单独统计，只有随堂测验计对错。</small>
+    </section>}
     <h3>按知识领域查看</h3>
     <p className={s.caption}>同一课小检查通过多次只计一课。课堂任务按班级和章节分别统计，离堂题只供自查。</p>
     <div className={s.domainHeader} aria-hidden="true">
-      <span>知识领域</span><span>自主学习</span><span>课堂任务</span><span>练习建议</span>
+      <span>知识领域</span><span>自主学习</span><span>课堂任务与互动</span><span>练习建议</span>
     </div>
     {domains.map(d=><section className={s.domain} key={d.title}>
       <h4>{d.title}</h4>
@@ -85,7 +95,9 @@ function Portrait({data,close}:{data:Portfolio;close:()=>void}){
       </div>
       <div>
         <span>{d.published?"提交 "+d.submitted+" / "+d.published:"暂无课堂任务"}</span>
-        {d.published>0&&<small>答对 {d.correct} 题 · 对照 {d.paired} 次</small>}
+        {d.published>0&&<small>离堂题答对 {d.correct} 题 · 对照 {d.paired} 次</small>}
+        {d.interactions>0&&<small>提交互动 {d.interactions} 轮</small>}
+        {d.quizItems>0&&<small>随堂测验答对 {d.quizCorrect} / {d.quizItems} 题</small>}
       </div>
       <div>
         <p>{d.hint}</p>
@@ -103,9 +115,10 @@ function Events({data,source,change,offset,page,close}:{
   return <>
     <div className={s.filters} role="group" aria-label="按学习场景筛选">
       <button aria-pressed={!source} onClick={()=>change("")}>全部</button>
-      {sources.filter(v=>data.scope==="self"||["课堂","专项","评价"].includes(v)).map(v=>
+      {sources.filter(v=>data.scope==="self"||["课堂","互动","专项","评价"].includes(v)).map(v=>
         <button key={v} aria-pressed={source===v} onClick={()=>change(v)}>{v} {counts[v]}</button>)}
     </div>
+    {source==="互动"&&<p className={s.caption}>实名互动结束后出现在这里。匿名问卷不会写入个人档案。</p>}
     {!rows.length?<p role="status" className={s.empty}>暂无{source}记录。</p>:<>
       <p className={s.caption} role="status">最近更新在前，显示第 {offset+1}–{offset+rows.length} 条，共 {total} 条</p>
       <ol className={s.events}>
@@ -114,7 +127,7 @@ function Events({data,source,change,offset,page,close}:{
             <b>{r.source}</b>
             {r.at?<time dateTime={new Date(r.at*1000).toISOString()}>{time.format(r.at*1000)}</time>:<small>无日期</small>}
           </div>
-          <div><h4>{r.title}</h4><p>{r.detail}</p>{r.roomLabel&&<small>{r.roomLabel}</small>}</div>
+          <div><h4>{r.title}{r.activity&&" · "+r.activity}</h4><p>{r.detail}</p>{r.roomLabel&&<small>{r.roomLabel}</small>}</div>
           {data.scope==="self"&&<Destination href={r.href} close={close}>查看</Destination>}
         </li>)}
       </ol>
@@ -172,7 +185,7 @@ export default function UnifiedPortfolio({onClose,member,initialTab="profile",ch
       {view==="chapters"?<div key={revision}>{chapterView}</div>:error?
         <p role="alert">{error}<button onClick={()=>reload(v=>v+1)}>重试</button></p>:
         !data?<p role="status">正在读取学习档案…</p>:
-        view==="profile"?<Portrait data={data} close={onClose}/>:
+        view==="profile"?<Portrait data={data} close={onClose} rounds={()=>{page(0);filter("互动");choose("events");}}/>:
         <Events data={data} source={source} offset={offset} page={page} close={onClose}
           change={v=>{page(0);filter(v);}}/>}
     </div>

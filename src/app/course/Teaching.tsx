@@ -4,6 +4,7 @@ import {type Board,type Command,phases,sequence} from "./api";
 import s from "./course.module.css";
 import {Experiment} from "./Experiment";
 import {Assessment} from "./Assessment";
+import {TeacherInteractions} from "./TeacherInteractions";
 import UnifiedPortfolio from "@/components/UnifiedPortfolio";
 
 function StudentPortrait({room,uid,name}:{room:number;uid:number;name:string}){
@@ -49,7 +50,7 @@ function Bars({b,exit=false,review=false}:{b:Board;exit?:boolean;review?:boolean
   </section>
 }
 
-export function Teaching({b,send,busy,project,setProject}:{b:Board;send:Command;busy:boolean;project:boolean;setProject:(value:boolean)=>void}){
+export function Teaching({b,send,busy,project,setProject,refresh}:{b:Board;send:Command;busy:boolean;project:boolean;setProject:(value:boolean)=>void;refresh:()=>void}){
   const l=b.lesson!,plan=b.plans[b.ch-1],live=b.live===b.ch;
   const [preview,previewStage]=useState(0),[edit,setEdit]=useState(false);
   const [task,setTask]=useState(plan.task||l.activity),[notice,setNotice]=useState("");
@@ -65,7 +66,7 @@ export function Teaching({b,send,busy,project,setProject}:{b:Board;send:Command;
       <div className={s.row}>
         {!project&&<button onClick={()=>setEdit(!edit)}><ClipboardList/>编辑任务</button>}
         <button onClick={()=>setProject(!project)}><Presentation/>{project?"退出投屏":"课堂投屏"}</button>
-        {live?<button disabled={busy} onClick={()=>{if(confirm("结束同步？本章保留为课后学习，学生仍能继续提交。"))void send("end");}}>结束授课</button>:
+        {live?<button disabled={busy} onClick={()=>{if(confirm((b.interaction?"进行中的互动将同时结束。":"")+"结束同步？本章保留为课后学习，学生仍能继续提交。"))void send("end");}}>结束授课</button>:
         <button disabled={busy||!!b.live||edit} className={s.primary} onClick={()=>send("start")}><Radio/>开始授课</button>}
       </div>
     </div>
@@ -78,6 +79,8 @@ export function Teaching({b,send,busy,project,setProject}:{b:Board;send:Command;
       <div className={s.row}><Users/><b>{b.members.length} 名学生</b>　{votes} 票　{notes} 份记录　{submitted.length} 份离堂题</div>
       {!plan.published?<button disabled={edit} onClick={()=>send("publish",{text:task})}>发布课前任务</button>:<strong>已发布</strong>}
     </div>}
+    <TeacherInteractions b={b} project={project} refresh={refresh}/>
+    {!(project&&live&&b.interaction)&&<>
     <div className={s.phases}>{phases.map((v,i)=><button key={i} disabled={busy} aria-pressed={i===stage} onClick={()=>jump(i)}>{i+1}　{v}</button>)}</div>
     {!project&&b.ai_notice&&(stage===2||stage===4||details)&&<div role="status" className={s.aiHint}>
       <div><strong>{b.ai_notice}</strong>。在线问答和 AI 评价暂不可用，实验与本地规则反馈仍可使用。</div>
@@ -100,6 +103,7 @@ export function Teaching({b,send,busy,project,setProject}:{b:Board;send:Command;
       </div>:<Bars b={b} exit={stage>=3} review={stage===4}/>}
     </section>
     {stage===2&&<div className={s.box}><Experiment b={b}/></div>}
+    </>}
     {live&&<form className={s.row} onSubmit={async e=>{e.preventDefault();if(await send("announce",{text:notice}))setNotice("");}}>
       <input className={s.grow} aria-label="全班提示" maxLength={250} value={notice} onChange={e=>setNotice(e.target.value)} placeholder="根据投票结果，向全班推送追问或提示"/>
       <button disabled={!notice.trim()}>发送提示</button>

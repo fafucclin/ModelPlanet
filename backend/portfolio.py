@@ -21,7 +21,9 @@ from backend.planet_models import MODELS
 from backend.study_api import OPERATIONS, PANELS, STAGES
 
 
-Source = Literal["教材", "实训", "工坊", "课堂", "专项", "评价"]
+Source = Literal["教材", "实训", "工坊", "课堂", "互动", "专项", "评价"]
+ACTIVITIES = {"ask": "即时提问", "poll": "快速投票", "survey": "问卷调查",
+              "quiz": "随堂测验", "draw": "随机点名", "feedback": "课堂反馈"}
 HISTORY = "/#classroom/experiments"
 
 # Existing course profile areas. Each study unit, completed workshop and
@@ -65,13 +67,16 @@ class Evidence:
     models: Counter = field(default_factory=Counter)
     tasks: list = field(default_factory=list)
 
-    def add(self, stamp, source, title, detail, href=HISTORY, room_label=None):
+    def add(self, stamp, source, title, detail, href=HISTORY, room_label=None, activity=None):
         if self.teacher_view and room_label is None:
             return
         event = dict(at=_seconds(stamp), source=source, title=title, detail=detail,
                      href="" if self.teacher_view else href)
         if room_label is not None:
             event["roomLabel"] = room_label
+        if activity:
+            # Teacher-entered titles belong only on the local timeline.
+            event["activity"] = activity
         self.events.append(event)
 
 
@@ -160,6 +165,48 @@ def _personal(connect, uid, data):
                 data.add(execution.get("executed_at") or item.get("created_at"), "工坊",
                          "基础实验建议", "已验证" if execution else "已生成建议")
 
+def _interactions(c, uid, room):
+    """Only finalized, non-anonymous evidence from the learner's current classes."""
+    rounds = defaultdict(list)
+    for row in c.execute("""
+        SELECT i.room,i.ch,i.id,i.kind,i.title,i.created,a.submitted,a.correct,a.total
+        FROM members m JOIN interactions i ON m.room=i.room
+        LEFT JOIN interaction_answers a ON a.activity=i.id AND a.uid=m.uid
+        WHERE m.uid=? AND (? IS NULL OR m.room=?) AND i.anonymous=0
+          AND i.closed IS NOT NULL AND ((i.kind='draw' AND i.picked=m.uid)
+              OR (i.kind<>'draw' AND a.uid IS NOT NULL))
+        ORDER BY i.closed,i.id""", (uid, room, room)):
+        rounds[row["room"], row["ch"]].append(row)
+    return rounds
+
+
+def _add_rounds(data, rows, ch, href, room_label):
+    """Keep drawing a name, submitting work and graded questions distinct."""
+    draws = items = correct = 0
+    review = None
+    for row in rows:
+        kind = row["kind"]
+        title = f"第 {ch} 章 · {ACTIVITIES[kind]}"
+        link = f"{href}&activity={row['id']}"
+        if kind == "draw":
+            draws += 1
+            detail = "被点名，单独记录"
+        elif kind == "quiz":
+            items += row["total"]
+            correct += row["correct"]
+            misses = row["total"] - row["correct"]
+            review = link if misses else None
+            detail = f"答对 {row['correct']} / {row['total']} 题"
+            if misses:
+                detail += f" · {misses} 题待复习"
+        else:
+            detail = "已提交"
+        data.add(row["submitted"] or row["created"], "互动", title, detail,
+                 link, room_label, row["title"])
+    return dict(interactions=len(rows) - draws, draws=draws, quizItems=items,
+                quizCorrect=correct, quizReview=review)
+
+
 def _classroom(c, uid, room, data):
     """Only current membership in a published class permits work to surface."""
     trials = defaultdict(list)
@@ -169,6 +216,7 @@ def _classroom(c, uid, room, data):
         WHERE t.uid=? AND (? IS NULL OR t.room=?) ORDER BY t.id DESC""", (uid, room, room)):
         trials[row["room"], row["ch"]].append(row)
 
+    rounds = _interactions(c, uid, room)
     tasks = c.execute("""
         SELECT p.room,p.ch,r.name,r.live,w.vote,w.answer,w.updated,trim(w.note)<>'' AS noted,
                v.mode,v.evaluated,v.rating,v.marked,l.updated AS saved,
@@ -184,6 +232,8 @@ def _classroom(c, uid, room, data):
         lesson = chapter(ch, True)
         name = f"第 {ch} 章 · {lesson['title']}"
         href = f"/course?room={rid}&ch={ch}"
+        interactions = rounds[rid, ch]
+        stats = _add_rounds(data, interactions, ch, href, row["name"])
         runs = trials[rid, ch]
         submitted = row["answer"] is not None
         correct = row["answer"] == lesson["correct"]
@@ -191,12 +241,13 @@ def _classroom(c, uid, room, data):
         has_lab = row["saved"] is not None
         started = bool(runs or row["vote"] is not None or row["noted"] or has_lab)
         latest = max(row["updated"] or 0, row["saved"] or 0, row["marked"] or 0,
-                     runs[0]["updated"] if runs else 0)
+                     runs[0]["updated"] if runs else 0,
+                     max((r["submitted"] or 0 for r in interactions), default=0))
         data.tasks.append(dict(ch=ch, room=rid, roomLabel=row["name"], title=name, href=href,
                                trials=len(runs), submitted=submitted, correct=correct,
                                started=started, paired=compared, feedback=bool(row["rating"]),
                                wheat=has_lab, revise=row["rating"] == "需补证据",
-                               live=ch == row["live"], at=latest))
+                               live=ch == row["live"], at=latest, **stats))
         if runs:
             label = "已形成单变量对照" if compared else "尚缺单变量对照"
             data.add(runs[0]["updated"], "课堂", name, f"{len(runs)} 组实验参数 · {label}",
@@ -224,20 +275,22 @@ def _classroom(c, uid, room, data):
 def _totals(tasks):
     return dict(published=len(tasks), **{
         field: sum(t[field] for t in tasks)
-        for field in ("submitted", "correct", "trials", "paired", "feedback", "wheat")
+        for field in ("submitted", "correct", "trials", "paired", "feedback", "wheat",
+                      "interactions", "draws", "quizItems", "quizCorrect")
     })
 
 
 def _recommend(data, tasks, lessons):
     """Actionable next step, based on observable gaps only. No answer key or raw text."""
     ordered = sorted(tasks, key=lambda t: -t["at"])
-    for check, hint in (
-        (lambda t: t["live"] and not t["submitted"], "课堂正在进行，跟随教师提示完成本章活动。"),
-        (lambda t: t["revise"], "查看教师反馈，补做一组实验，核对原有解释。"),
-        (lambda t: t["submitted"] and not t["correct"], "离堂题需要复习，回看讲评并重新验证。"),
-        (lambda t: t["started"] and not t["submitted"], "接着上次的课堂探究，补齐记录并提交离堂题。"),
-        (lambda t: t["submitted"] and not t["paired"], "本章尚缺单变量对照，试着只改一个条件重新实验。"),
-        (lambda t: not t["submitted"], "教师已发布任务，先独立判断，再用实验验证。"),
+    for check, destination, hint in (
+        (lambda t: t["live"] and not t["submitted"], "href", "课堂正在进行，跟随教师提示完成本章活动。"),
+        (lambda t: t["revise"], "href", "查看教师反馈，补做一组实验，核对原有解释。"),
+        (lambda t: t["quizReview"], "quizReview", "查看本章最近一次随堂测验的错题，重新说明判断依据。"),
+        (lambda t: t["submitted"] and not t["correct"], "href", "离堂题需要复习，回看讲评并重新验证。"),
+        (lambda t: t["started"] and not t["submitted"], "href", "接着上次的课堂探究，补齐记录并提交离堂题。"),
+        (lambda t: t["submitted"] and not t["paired"], "href", "本章尚缺单变量对照，试着只改一个条件重新实验。"),
+        (lambda t: not t["submitted"], "href", "教师已发布任务，先独立判断，再用实验验证。"),
     ):
         target = next((t for t in ordered if check(t)), None)
         if target:
@@ -247,7 +300,7 @@ def _recommend(data, tasks, lessons):
                 hint += f"{action}《{BY_ID[lesson]['title']}》。"
             return dict(ch=target["ch"], title=target["title"], room=target["room"],
                         roomLabel=target["roomLabel"], hint=hint, lesson=lesson,
-                        href="" if data.teacher_view else target["href"])
+                        href="" if data.teacher_view else target[destination])
 
     if data.teacher_view:
         return dict(ch=None, lesson=None, room=None, href="", title="课堂学习记录",
@@ -301,7 +354,9 @@ def _domains(data):
 def portfolio_summary(connect, uid):
     """No identifiers or free text for model use. Keep room/href local to the UI."""
     data, totals, action = _collect(connect, uid)
-    areas = [{key: row[key] for key in ("title", "lessons", "lessonTotal", "experiments", "mechanisms", "submitted", "published", "paired")}
+    areas = [{key: row[key] for key in ("title", "lessons", "lessonTotal", "experiments",
+                                       "mechanisms", "submitted", "published", "paired",
+                                       "interactions", "quizItems", "quizCorrect")}
              for row in _domains(data)
              if row["lessons"] or row["experiments"] or row["mechanisms"] or row["published"]]
     return dict(totals=totals, areas=areas,

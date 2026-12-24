@@ -187,12 +187,21 @@ def snapshot(c,room,uid=None):
     lab={r[0] for r in c.execute("""SELECT l.uid FROM labs l JOIN members m ON l.uid=m.uid AND l.room=m.room
           WHERE l.room=? AND (? IS NULL OR l.uid=?)""",(room,uid,uid))}
     ids=[uid] if uid else [r[0] for r in c.execute("SELECT uid FROM members WHERE room=?",(room,))]
+    # Keep graded items separate from the fixed chapter exit question.
+    participation = {row["ch"]: dict(row) for row in c.execute("""
+        SELECT i.ch, count(*) AS interactions, count(DISTINCT a.uid) AS participants,
+               coalesce(sum(a.correct),0) AS quizCorrect, coalesce(sum(a.total),0) AS quizItems
+        FROM interaction_answers a JOIN interactions i ON i.id=a.activity
+        JOIN members m ON i.room=m.room AND a.uid=m.uid
+        WHERE i.room=? AND i.anonymous=0 AND i.closed IS NOT NULL AND (? IS NULL OR a.uid=?)
+        GROUP BY i.ch""", (room,uid,uid))}
     chapters=[]
     for plan in c.execute("SELECT ch,published FROM plans WHERE room=? ORDER BY ch",(room,)):
         ch=plan["ch"]
         lesson=chapter(ch,True)
         summary=dict(ch=ch,title=lesson["title"],goal=lesson["goal"],published=bool(plan["published"]),
                      votes=0,notes=0,ran=0,paired=0,submitted=0,correct=0,online=0,rules=0,marked=0,revise=0)
+        summary.update(participation.get(ch, dict(interactions=0,participants=0,quizCorrect=0,quizItems=0)))
         if uid is None:
             spec=config(ch)
             summary["detail"]=dict(case=lesson["case"],experiment=spec["title"],source=spec["source"],

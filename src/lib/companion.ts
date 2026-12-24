@@ -7,5 +7,5 @@ export function companionPreferences(value:string|null,signedIn=false):Companion
 export type MechanismEvidence={model_id:string;run_id:string|null;row_id:string|null;reference_run_id?:string|null;draft_changed:boolean;busy:boolean};
 export type PetContext={view:string;room?:number;chapter?:number;lesson_id:string|null;run_id:string|null;draft_changed:boolean;model_id?:string|null;row_id?:string|null;reference_run_id?:string|null};
 export function floatingPosition(x:number,y:number,width:number,height:number,viewportWidth:number,viewportHeight:number){return{x:Math.min(Math.max(8,viewportWidth-width-8),Math.max(8,x)),y:Math.min(Math.max(76,viewportHeight-height-8),Math.max(76,y))};}
-export type PetAction={type:'lesson'|'run'|'classification';id:string;label:string}|{type:'course';room:number;id:string;label:string};
+export type PetAction={type:'lesson'|'run'|'classification';id:string;label:string}|{type:'course';room:number;id:string;activity?:number;label:string};
 export type PetMessage={id:string;session_id:string;question:string;answer:string|null;state:string;created_at:string;completed_at?:string;mode?:'online'|'rules'|'guided';notice?:string;model?:string;context_label:string;actions?:PetAction[];reasoning_effort?:string;provider_effort?:string;usage?:{total_tokens?:number}};

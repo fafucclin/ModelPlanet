@@ -33,6 +33,7 @@ from backend.wheat_lesson import router as wheat_router
 from backend.course import router as course_router
 from backend.wheat_live import router as wheat_live_router
 from backend.course_extensions import router as extensions_router
+from backend.interactions import router as interactions_router
 from backend.learning_archive import make_router as archive_router,current_gate
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,7 +44,7 @@ for line in ENV_PATH.read_text(encoding='utf-8').splitlines() if ENV_PATH.exists
         os.environ.setdefault(key.strip(), value.strip())
 
 DB_PATH = Path(os.environ.get('FITLAB_DB', str(ROOT / 'data' / 'fitlab.sqlite')))
-app = FastAPI(title='模力星球 · 机器学习与模式识别', version='1.13.0-local')
+app = FastAPI(title='模力星球 · 机器学习与模式识别', version='1.14.0-local')
 app.add_api_route('/course/session',account_scope.session_info,methods=['GET'])
 
 
@@ -110,6 +111,7 @@ app.include_router(wheat_router)
 app.include_router(course_router)
 app.include_router(wheat_live_router)
 app.include_router(extensions_router)
+app.include_router(interactions_router)
 app.include_router(portfolio.make_router(connect))
 app.include_router(archive_router(connect))
 

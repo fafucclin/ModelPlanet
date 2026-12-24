@@ -9,6 +9,7 @@ import ui from "./evidence.module.css";
 type Detail={case:string;experiment:string;source:string;poll:string;choices:string[];question:string;
   options:string[];key:number;feedback:string;first:number[];exit:number[]};
 type Row={ch:number;title:string;goal:string;published:boolean;detail?:Detail;votes:number;notes:number;ran:number;paired:number;
+  interactions:number;participants:number;quizItems:number;quizCorrect:number;
   submitted:number;correct:number;rules:number;online:number;marked:number;revise:number};
 type Snapshot={size:number;generated:number;wheat:number;chapters:Row[];next?:{ch:number;hint:string;goal:string;comparison:string}};
 const rate=(a:number,b:number)=>b?(100*a/b).toFixed(1)+"%":"—";
@@ -24,7 +25,11 @@ const table=(d:Snapshot)=>[
     r.correct,rate(r.correct,r.submitted),r.online,r.rules,r.marked,r.revise])
 ];
 function exportCsv(d:Snapshot){
-  const rows=table(d).map((cells,i)=>[...cells,...(i?[d.size,time(d)]:["在班人数","统计时间"])]);
+  const rows=table(d).map((cells,i)=>{
+    const r=d.chapters[i-1];
+    return [...cells,...(r?[r.participants,r.interactions,r.quizCorrect,r.quizItems,d.size,time(d)]:
+      ["互动人数","实名互动人次","测验答对题次","测验总题次","在班人数","统计时间"])];
+  });
   download(rows.map(row=>row.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(",")).join("\r\n"),
     "text/csv",course+"-章节统计.csv");
 }
@@ -43,11 +48,12 @@ function exportHTML(el:HTMLElement){
 }
 function totals(d:Snapshot){
   const published=d.chapters.filter(r=>r.published);
-  const sum=(key:"submitted"|"correct"|"paired"|"ran"|"online"|"marked"|"rules")=>published.reduce((a,r)=>a+r[key],0);
+  const sum=(key:"submitted"|"correct"|"paired"|"ran"|"online"|"marked"|"rules"|"interactions"|"quizCorrect"|"quizItems")=>published.reduce((a,r)=>a+r[key],0);
   return {published,sum};
 }
 function action(r:Row){
   if(r.revise)return r.revise+" 人经教师复核需补证据，建议安排第二次对照。";
+  if(r.quizItems>r.quizCorrect)return "随堂测验共 "+r.quizItems+" 题次，其中 "+(r.quizItems-r.quizCorrect)+" 题次答错。可打开互动记录，查看误选和漏选较多的选项。";
   if(r.submitted>r.correct)return "有 "+(r.submitted-r.correct)+" 人离堂题答错。重讲目标为“"+r.goal+"”";
   if(r.ran>r.paired)return "有 "+(r.ran-r.paired)+" 人运行实验但未做单变量对照，建议示范如何固定一个参数。";
   if(!r.submitted)return "暂未收到离堂题，暂缓判断学习效果。";
@@ -78,7 +84,7 @@ function ChapterEvidence({row:r}:{row:Row}){
 
 function Report({data:d}:{data:Snapshot}){
   const {published,sum}=totals(d);
-  const focus=published.filter(r=>r.submitted||r.ran).sort((a,b)=>
+  const focus=published.filter(r=>r.submitted||r.ran||r.interactions).sort((a,b)=>
     (b.submitted-b.correct)-(a.submitted-a.correct)||b.revise-a.revise||(b.ran-b.paired)-(a.ran-a.paired)).slice(0,3);
   return <>
     <h2>《{course}》教学成效证据</h2>
@@ -94,6 +100,13 @@ function Report({data:d}:{data:Snapshot}){
       <tbody>{table(d).slice(1).map((row,i)=><tr key={i}>{row.map((v,k)=><td key={k}>{v}</td>)}</tr>)}</tbody>
     </table></div>
     {d.chapters.length===1&&<ChapterEvidence row={d.chapters[0]}/>}
+    {sum("interactions")>0&&<section>
+      <h3>课堂互动</h3>
+      <p>实名提交 {sum("interactions")} 人次。{sum("quizItems")>0&&<>随堂测验答对 {sum("quizCorrect")} / {sum("quizItems")} 题次，正确率 {rate(sum("quizCorrect"),sum("quizItems"))}。</>}</p>
+      {published.filter(r=>r.interactions).map(r=><p key={r.ch}>第 {r.ch} 章　{r.participants} 人参与，共提交 {r.interactions} 人次
+        {r.quizItems>0&&<>　随堂测验答对 {r.quizCorrect} / {r.quizItems} 题次</>}</p>)}
+      <small>仅统计已结束的实名作答。每章互动人数按学生去重，互动人次按每轮提交累计。点名和匿名问卷不计入。随堂测验按题计分，和离堂题分别汇总。</small>
+    </section>}
     <h3>课堂观察与改进建议</h3>
     {focus.length?focus.map(r=><p key={r.ch}><strong>第 {r.ch} 章　</strong>{action(r)}</p>):
       <p>尚无交互实验或离堂题记录，暂无可分析的学习结果。</p>}
@@ -122,7 +135,7 @@ function Profile({data:d,go}:{data:Snapshot;go:(ch:number)=>void}){
         const group=published.filter(r=>r.ch>=[1,3,6,9,11][i]&&r.ch<=[2,5,8,10,13][i]);
         if(!group.length)return null;
         const done=group.filter(r=>r.submitted).length,hit=group.filter(r=>r.correct).length;
-        return <div key={title}><strong>{title}</strong>　<small>{done?"答对 "+hit+" / "+done+" 题":"暂无答题证据"}</small>
+        return <div key={title}><strong>{title}</strong>　<small>{done?"离堂题答对 "+hit+" / "+done+" 题":"暂无离堂题"}</small>
           <progress aria-label={title} value={hit} max={done||1}/></div>;
       })}
     </div>}
@@ -130,6 +143,7 @@ function Profile({data:d,go}:{data:Snapshot;go:(ch:number)=>void}){
       <div><strong>{r.ch}　{r.title}</strong><p>{r.goal}</p>
         <small>{r.submitted?r.correct?"离堂题答对":"待复习":"未提交"}　·　{r.paired?"已对照":r.ran?"已运行":"未实验"}
           {r.marked?"　·　有教师反馈":""}{r.ch===6&&!!d.wheat?"　·　小麦进度已保存":""}</small>
+        {!!r.interactions&&<p><small>实名互动 {r.interactions} 轮{r.quizItems>0&&"　随堂测验答对 "+r.quizCorrect+" / "+r.quizItems+" 题"}</small></p>}
       </div><button onClick={()=>go(r.ch)}>进入第 {r.ch} 章</button>
     </div>)}
   </>;

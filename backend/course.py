@@ -49,6 +49,29 @@ CREATE TABLE IF NOT EXISTS reviews(
 CREATE TABLE IF NOT EXISTS trials(
  id INTEGER PRIMARY KEY AUTOINCREMENT, room INTEGER, ch INTEGER, uid INTEGER REFERENCES users,
  i INTEGER, j INTEGER, metrics TEXT NOT NULL, updated INTEGER, UNIQUE(room,ch,uid,i,j));
+CREATE TABLE IF NOT EXISTS interaction_bank(
+ id INTEGER PRIMARY KEY AUTOINCREMENT, owner INTEGER NOT NULL REFERENCES users,
+ ch INTEGER NOT NULL, draft TEXT NOT NULL, updated INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS interactions(
+ id INTEGER PRIMARY KEY,room INTEGER NOT NULL REFERENCES rooms,ch INTEGER NOT NULL,
+ kind TEXT NOT NULL,title TEXT NOT NULL,anonymous INTEGER NOT NULL,questions TEXT NOT NULL,
+ created INTEGER NOT NULL,closed INTEGER,picked INTEGER REFERENCES users);
+CREATE UNIQUE INDEX IF NOT EXISTS one_live_activity ON interactions(room) WHERE closed IS NULL;
+CREATE INDEX IF NOT EXISTS activity_history ON interactions(room,ch,id);
+CREATE TABLE IF NOT EXISTS interaction_answers(
+ activity INTEGER REFERENCES interactions,uid INTEGER REFERENCES users,answers TEXT NOT NULL,
+ correct INTEGER,total INTEGER,submitted INTEGER NOT NULL,PRIMARY KEY(activity,uid));
+CREATE INDEX IF NOT EXISTS learner_activities ON interaction_answers(uid,activity);
+CREATE TABLE IF NOT EXISTS anonymous_receipts(
+ activity INTEGER REFERENCES interactions,uid INTEGER REFERENCES users,PRIMARY KEY(activity,uid)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS anonymous_ballots(
+ activity INTEGER REFERENCES interactions,nonce BLOB,answers TEXT NOT NULL,PRIMARY KEY(activity,nonce)
+) WITHOUT ROWID;
+CREATE TRIGGER IF NOT EXISTS forget_receipts AFTER UPDATE OF closed ON interactions
+ WHEN NEW.closed IS NOT NULL AND NEW.anonymous=1 BEGIN
+ DELETE FROM anonymous_receipts WHERE activity=NEW.id;
+ END;
 """
 
 
@@ -59,8 +82,8 @@ def database(write=False):
     c.row_factory = sqlite3.Row
     try:
         c.execute("PRAGMA foreign_keys=ON")
-        if not c.execute("SELECT 1 FROM sqlite_master WHERE name='trials'").fetchone():
-            c.executescript(SCHEMA)
+        if not c.execute("SELECT 1 FROM sqlite_master WHERE name='forget_receipts'").fetchone():
+            c.executescript("BEGIN IMMEDIATE;\n"+SCHEMA+"\nCOMMIT;")
         with c:
             c.execute("BEGIN IMMEDIATE" if write else "BEGIN")
             yield c
@@ -246,6 +269,8 @@ def control(p:Command, user=Depends(identity)):
             elif p.action=="announce":
                 c.execute("UPDATE rooms SET message=? WHERE id=?", (text,room))
             elif p.action=="end":
+                c.execute("UPDATE interactions SET closed=? WHERE room=? AND closed IS NULL",
+                          (int(time.time()),room))
                 c.execute("UPDATE rooms SET live=NULL,stage=0,message='' WHERE id=?", (room,))
     return {"room":room}
 
@@ -342,6 +367,8 @@ def board(room:int=0,ch:int=0,user=Depends(identity)):
                 SELECT room,ch,updated,uid,0 AS lab FROM work
                 UNION ALL SELECT room,6,updated,uid,1 FROM labs
                 UNION ALL SELECT room,ch,updated,uid,0 FROM trials
+                UNION ALL SELECT i.room,i.ch,a.submitted,a.uid,0 FROM interaction_answers a
+                    JOIN interactions i ON i.id=a.activity WHERE i.closed IS NOT NULL AND i.anonymous=0
               ) x INNER JOIN members m ON x.uid=m.uid AND x.room=m.room
               WHERE x.uid=? ORDER BY x.updated DESC,x.lab DESC LIMIT 1""",(user["id"],)).fetchone()
             if recent:
@@ -354,6 +381,9 @@ def board(room:int=0,ch:int=0,user=Depends(identity)):
         for plan in plans:
             plan["title"]=LESSONS[plan["ch"]-1][0]
         result.update(room=room,ch=ch,plans=plans,live=r["live"],stage=r["stage"],message=r["message"])
+        if r["live"] and (not teacher or ch==r["live"]):
+            from backend.interactions import live_activity
+            result["interaction"]=live_activity(c,room,user)
         if teacher:
             result["code"]=r["code"]
             result["members"]=[dict(row) for row in c.execute("""SELECT u.id,u.login,u.name,w.vote,w.answer,w.note,w.updated,
@@ -367,6 +397,9 @@ def board(room:int=0,ch:int=0,user=Depends(identity)):
             works={row["ch"]:dict(row) for row in c.execute("SELECT * FROM work WHERE room=? AND uid=?",(room,user["id"]))}
             lab=c.execute("SELECT 1 FROM labs WHERE room=? AND uid=?",(room,user["id"])).fetchone()
             practiced={r[0] for r in c.execute("SELECT DISTINCT ch FROM trials WHERE room=? AND uid=?",(room,user["id"]))}
+            practiced.update(r[0] for r in c.execute("""SELECT DISTINCT i.ch FROM interaction_answers a
+                JOIN interactions i ON a.activity=i.id WHERE i.room=? AND a.uid=?
+                AND i.anonymous=0 AND i.closed IS NOT NULL""", (room,user["id"])))
             for plan in plans:
                 w=works.get(plan["ch"])
                 plan["progress"]="已提交" if w and w["answer"] is not None else "学习中" if w or plan["ch"] in practiced or (plan["ch"]==6 and lab) else "待学习"
