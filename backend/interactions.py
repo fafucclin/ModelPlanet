@@ -87,6 +87,7 @@ class Response(Target):
 
 
 class Generate(RequestKey):
+    id: int | None = Field(None, ge=1)
     prompt: str = Field("", max_length=500)
     form: Form
     offline: bool = False
@@ -337,6 +338,11 @@ def _evidence(p, user, focus=None):
     with database() as c:
         _owner(c, p.room, user, p.uid)
         key = (p.room, p.ch)
+        if focus is not None:
+            selected = _aggregate(c, _get(c, *key, focus), user)
+            require(selected, "点名不评分，匿名问卷须结束且满 3 份后才能分析。", 409)
+            return dict(focus=selected, offline=p.offline)
+
         lesson = chapter(p.ch, True)
         plan = c.execute("SELECT task FROM plans WHERE room=? AND ch=?", key).fetchone()
         work = c.execute("""SELECT w.vote,w.answer FROM members m LEFT JOIN work w
@@ -351,15 +357,11 @@ def _evidence(p, user, focus=None):
             examples[params] = row
         common = [examples[k] for k, _ in frequency.most_common(4)]
         samples = summarize(p.ch, [dict(i=r["i"], j=r["j"], metrics=json.loads(r["metrics"])) for r in common])
-        selected = None
-        if focus is not None:
-            selected = _aggregate(c, _get(c, *key, focus), user)
-            require(selected, "点名不评分，匿名问卷须结束且满 3 份后才能分析。", 409)
         recent = []
         for row in c.execute("""SELECT * FROM interactions i WHERE room=? AND ch=? AND kind!='draw'
-                AND id!=? AND (anonymous=0 OR (closed IS NOT NULL AND
+                AND (anonymous=0 OR (closed IS NOT NULL AND
                   (SELECT count(*) FROM anonymous_ballots WHERE activity=i.id)>=?))
-                ORDER BY id DESC LIMIT 3""", (*key, focus or 0, MIN_ANONYMOUS)):
+                ORDER BY id DESC LIMIT 3""", (*key, MIN_ANONYMOUS)):
             item = _aggregate(c, row, user)
             if item:
                 recent.append(item)
@@ -369,13 +371,13 @@ def _evidence(p, user, focus=None):
                     exitCorrect=sum(w["answer"] == lesson["correct"] for w in work),
                     experimentStudents=len(trials), experimentRuns=sum(frequency.values()),
                     comparisons=sum(bool(pair(rows)) for rows in trials.values()),
-                    experimentSamples=samples, focus=selected, recent=recent, offline=p.offline)
+                    experimentSamples=samples, focus=None, recent=recent, offline=p.offline)
 
 
 @router.post("/generate", dependencies=writes)
 async def generate(p: Generate, user=Depends(identity)):
     # End the read transaction before the model call. Never publish on a model's behalf.
-    evidence = _evidence(p, user)
+    evidence = _evidence(p, user, p.id)
     result = await interaction_ai.generate(p.ch, p.prompt.strip(), p.form, evidence)
     result["draft"] = Draft.model_validate(result["draft"]).checked().model_dump()
     return result

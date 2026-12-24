@@ -22,7 +22,7 @@ export type Activity=Draft & Summary & {
   responded:boolean;mine:Answer[]|null;correct:number|null;total:number|null;
 };
 export type Template=Draft & {id:number;updated:number;ch:number};
-export type AIResult={mode:"deepseek"|"local";notice:string;model:string;content:string;usage?:unknown};
+export type AIResult={mode:"deepseek"|"local";notice:string;model:string;content:string;followup?:string;usage?:unknown};
 function base(b:Board){return {room:b.room,ch:b.ch,uid:b.user.id};}
 function query(b:Board){return "?room="+b.room+"&ch="+b.ch;}
 export const interactions={
@@ -35,6 +35,6 @@ export const interactions={
   history:(b:Board)=>api<Summary[]>("interactions/history"+query(b)),
   detail:(b:Board,id:number)=>api<Activity>("interactions/detail"+query(b)+"&id="+id),
   submit:(b:Board,id:number,answers:Answer[])=>api<Activity>("interactions/submit",{...base(b),id,answers}),
-  generate:(b:Board,prompt:string,form:Form,offline=false)=>api<AIResult & {draft:Draft}>("interactions/generate",{...base(b),prompt,form,offline}),
+  generate:(b:Board,prompt:string,form:Form,offline=false,id?:number)=>api<AIResult & {draft:Draft}>("interactions/generate",{...base(b),prompt,form,offline,id}),
   analyze:(b:Board,id?:number,offline=false)=>api<AIResult>("interactions/analyze",{...base(b),id,offline}),
 };

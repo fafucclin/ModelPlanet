@@ -3,9 +3,10 @@ import json
 import time
 
 from fastapi.testclient import TestClient
+import httpx
 import pytest
 
-from backend import course, interaction_ai, main
+from backend import course, deepseek, interaction_ai, main
 from backend.course_catalog import chapter
 
 
@@ -71,13 +72,18 @@ def test_teacher_and_room_scope(api):
     rid = api("publish", draft=POLL)["id"]
     for path, fields in (("publish", dict(draft=POLL)), ("save", dict(draft=POLL)),
                          ("close", dict(id=rid)), ("remove", dict(id=rid)),
-                         ("analyze", dict(id=rid)), ("generate", dict(form="single"))):
+                         ("generate", dict(form="single"))):
         api(path, 2, **fields, status=403)
     api("publish", draft=POLL, status=409)
     api("detail", 2, id=rid, ch=5, status=404)
     api("detail", 5, id=rid, status=403)
     api("detail", 5, room=12, id=rid, status=404)
     api("close", 5, room=12, id=rid, status=404)
+    for path, fields in (("analyze", {}), ("generate", {"form": "text"})):
+        api(path, 2, id=rid, **fields, status=403)
+        api(path, 5, id=rid, **fields, status=403)
+        api(path, 5, room=12, id=rid, **fields, status=404)
+        api(path, ch=5, id=rid, **fields, status=404)
     api("history", 6, status=403)
     api("submit", 6, id=rid, answers=[[0]], status=403)
     api("submit", 1, id=rid, answers=[[0]], status=403)
@@ -121,6 +127,40 @@ def test_repeated_rounds_do_not_overwrite_first_answers(api):
     assert api("detail", 2, id=ids[0])["mine"] == [[2]]
     assert api("board", 2)["work"] == previous
     api("work", 2, vote=0, revision=1, status=409)
+
+
+def test_model_sees_only_selected_votes_even_when_rounds_share_a_title(api, monkeypatch):
+    requests = []
+
+    async def post(client, url, **kwargs):
+        messages = kwargs["json"]["messages"]
+        requests.append(json.loads(next(m["content"] for m in messages if m["role"] == "user")))
+        answer = dict(interpretation="需要核实选择理由。", suggestion="请学生举例。", followup="什么证据支持你的选择？")
+        return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(answer)}}]})
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", post)
+    monkeypatch.setenv("AI_ENABLED", "1")
+    monkeypatch.setenv("AI_API_KEY", "test-only")
+    monkeypatch.setenv("AI_MODEL", "deepseek-flash")
+    monkeypatch.setenv("AI_BASE_URL", deepseek.BASE_URL)
+    api("work", 2, vote=2, revision=0)
+    first = api("publish", draft=POLL)["id"]
+    api("submit", 2, id=first, answers=[[0]])
+    api("close", id=first)
+    current = api("publish", draft=POLL)["id"]
+    empty = api("analyze", id=current)
+    assert empty["mode"] == "local" and not empty["followup"] and not requests
+    assert "首答" not in empty["content"] and "训练准确率" not in empty["content"]
+    for student in (2, 3):
+        api("submit", student, id=current, answers=[[1]])
+    for rid, counts in ((current, [0, 2, 0]), (first, [1, 0, 0])):
+        out = api("analyze", id=rid)
+        assert out["mode"] == "deepseek" and "首答" not in out["content"]
+        data = requests[-1]
+        assert data["focus"]["submitted"] == sum(counts)
+        assert data["focus"]["questions"][0]["counts"] == counts
+        assert not {"poll", "choices", "voteCounts", "recent"} & data.keys()
+    assert len(requests) == 2
 
 
 def test_invalid_drafts_and_responses_are_rejected_before_writing(api):
@@ -174,6 +214,7 @@ def test_anonymous_survey_threshold_and_discarded_receipts(api, size):
     live = api("detail", id=aid)
     assert live["submitted"] == size and live["sealed"] and not live["entries"] and not live["stats"]
     api("analyze", id=aid, offline=True, status=409)
+    api("generate", id=aid, form="text", offline=True, status=409)
     if size == 2:
         api("control", action="end")
     else:
@@ -182,6 +223,7 @@ def test_anonymous_survey_threshold_and_discarded_receipts(api, size):
     if size == 2:
         assert result["sealed"] and not result["entries"] and not result["stats"]
         api("analyze", id=aid, offline=True, status=409)
+        api("generate", id=aid, form="text", offline=True, status=409)
     else:
         assert not result["sealed"] and result["stats"][0]["counts"] == [1, 1, 1]
         assert len(result["entries"]) == 3
@@ -206,6 +248,7 @@ def test_draw_rotates_among_current_class_members(api):
         assert api("board", 2)["interaction"]["picked"] == draw["picked"]
         api("submit", 2, id=draw["id"], answers=["hello"], status=422)
         api("analyze", id=draw["id"], offline=True, status=409)
+        api("generate", id=draw["id"], form="text", offline=True, status=409)
         api("close", id=draw["id"])
     assert names == {f"private-name-{n}" for n in (2, 3, 4)}
     for uid in (2, 3, 4):
@@ -255,6 +298,7 @@ def test_offline_drafts_require_teacher_publish_and_support_review(api):
         api("close", id=aid)
         analysis = api("analyze", id=aid, offline=True)
         assert analysis["mode"] == "local" and analysis["notice"] and analysis["content"]
+        assert 0 < len(analysis["followup"]) <= 36
 
 
 def test_ai_routes_supply_real_aggregate_evidence_and_never_publish_drafts(api, monkeypatch):
@@ -289,7 +333,8 @@ def test_ai_routes_supply_real_aggregate_evidence_and_never_publish_drafts(api, 
     assert api("generate", prompt=" 依据实验出题 ", form="multiple")["draft"]["kind"] == "quiz"
     assert api("board")["interaction"] is None and not api("bank")
     assert api("analyze", id=ask, offline=True)["content"] == "请核对验证集表现"
-    generated, analysis = calls
+    api("generate", id=ask, prompt="依据实验出题", form="multiple", offline=True)
+    generated, analysis, followup = calls
     assert generated["classSize"] == 3 and generated["task"] == "观察不同深度的树"
     assert generated["voteCounts"] == [0, 1, 0]
     assert generated["exitSubmitted"] == generated["exitCorrect"] == 1
@@ -297,6 +342,7 @@ def test_ai_routes_supply_real_aggregate_evidence_and_never_publish_drafts(api, 
     assert generated["experimentRuns"] == len(generated["experimentSamples"]) == 2
     assert [r["kind"] for r in generated["recent"]] == ["feedback", "ask"]
     assert generated["recent"][0]["questions"][0]["counts"] == [0, 1]
+    assert analysis == followup and set(analysis) == {"focus", "offline"}
     assert analysis["offline"] and analysis["focus"]["submitted"] == 2
     assert analysis["focus"]["questions"][0]["signals"] == {"验证": 2, "训练": 1}
     assert "private-" not in json.dumps(calls, ensure_ascii=False)

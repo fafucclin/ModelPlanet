@@ -61,6 +61,8 @@
 .privacy p a{display:inline-flex;margin-left:8px}
 .output{background:var(--tint);padding:14px 16px;border-left:4px solid var(--teal)}
 .output p{margin-top:6px}
+.output .followup{border-top:1px solid var(--line);margin-top:12px;padding-top:10px;font-size:1.1em;font-weight:600}
+.followup strong{color:var(--teal);font-size:.9em}
 .answers summary{cursor:pointer;color:var(--teal);font-weight:bold;padding-block:10px}
 .answers .item{padding-block:10px;gap:4px}
 @container (max-width:785px){

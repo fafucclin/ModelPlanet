@@ -30,6 +30,7 @@ export function TeacherInteractions({b,project,refresh}:{b:Board;project:boolean
   const [bank,store]=useState<Template[]>([]),[history,list]=useState<Summary[]>([]);
   const [result,inspect]=useState<Activity>();
   const [prompt,ask]=useState(""),[form,selectForm]=useState<Form>("single");
+  const [fromRound,setFromRound]=useState<number>();
   const [offline,setOffline]=useState(false),[generated,source]=useState<AIResult>();
   const [target,pick]=useState(0),[analysis,showAnalysis]=useState<AIResult>();
   const [analyzedCount,setAnalyzedCount]=useState(0);
@@ -37,6 +38,7 @@ export function TeacherInteractions({b,project,refresh}:{b:Board;project:boolean
   const writing=busy&&(view==="compose"||view==="preview"||view==="report"||view==="bank");
   const report=result&&!result.closed&&active?.id===result.id?active:result;
   const records=active?[active,...history.filter(a=>a.id!==active.id)]:history;
+  const scoped=view==="generate"?fromRound:target;
   const editing=view==="compose"||view==="preview";
   const title=view==="compose"?labels[draft.kind]:view&&headings[view];
   const disabled=!live?"开始本章授课后才能发布。":active?"请先结束进行中的互动。":
@@ -117,8 +119,20 @@ export function TeacherInteractions({b,project,refresh}:{b:Board;project:boolean
       if(!selected)pick(items.find(measurable)?.id||0);
     });
   }
+  function prepareQuestion(followup?:string){
+    setFromRound(followup?target||undefined:undefined);
+    selectForm(followup?"text":"single");
+    ask(followup?"围绕这个问题设计一道简短追问："+followup:"");
+    open("generate");
+  }
+  function useQuestion(prompt:string){
+    const next=blank("ask",b.ch);
+    next.title="课堂追问";
+    next.questions[0].prompt=prompt;
+    compose(next);
+  }
   function generate(){
-    void run("小模正在准备题目…",interactions.generate(b,prompt,form,local),r=>compose(r.draft,undefined,r));
+    void run("小模正在准备题目…",interactions.generate(b,prompt,form,local,fromRound),r=>compose(r.draft,undefined,r));
   }
   function analyze(){
     setAnalyzedCount(active?.id===target?active.submitted:0);
@@ -150,7 +164,7 @@ export function TeacherInteractions({b,project,refresh}:{b:Board;project:boolean
         return <button key={kind} onClick={()=>compose(blank(kind,b.ch))}><Icon/>{labels[kind]}</button>;
       })}
       <button onClick={showBank}><LibraryBig/>互动题库</button>
-      <button className={ui.agent} onClick={()=>open("generate")}><Sparkles/>小模智能出题</button>
+      <button className={ui.agent} onClick={()=>prepareQuestion()}><Sparkles/>小模智能出题</button>
       <button className={ui.agent} onClick={()=>loadHistory(true)}><ChartNoAxesCombined/>小模智能分析</button>
     </div>
     {active&&<div className={ui.current}>
@@ -189,9 +203,10 @@ export function TeacherInteractions({b,project,refresh}:{b:Board;project:boolean
           </select></label>
           <label>出题要求
             <textarea rows={4} maxLength={500} value={prompt} onChange={e=>ask(e.target.value)}
-              placeholder="例如，结合刚才的实验，出一道判断题，检查学生能否区分训练表现与泛化能力。"/>
+              placeholder={fromRound?"例如，围绕本轮最容易混淆的选项追问一句。":"例如，结合刚才的实验，出一道判断题，检查学生能否区分训练表现与泛化能力。"}/>
           </label>
-          <p>小模结合本章目标、探究任务、实验与近期互动统计准备一道题。你可以修改草稿，确认后再发布。</p>
+          <p>{fromRound?"仅参考所选轮次的题目与作答汇总。":"小模结合本章目标、探究任务、实验与近期互动统计准备一道题。"}
+            {form==="text"&&"追问只问一个问题，最多 36 字。"}你可以修改草稿，确认后再发布。</p>
         </>}
         {view==="analyze"&&<>
           <label>分析范围
@@ -200,14 +215,17 @@ export function TeacherInteractions({b,project,refresh}:{b:Board;project:boolean
               {records.filter(measurable).map(a=><option value={a.id} key={a.id}>{identity(a)}</option>)}
             </select>
           </label>
-          <small>本章分析结合首答、实验、离堂题与最近三轮可分析的互动。更早的轮次可单独选择。点名和尚未公开结果的匿名问卷不参与分析。</small>
+          <small>{target?"仅分析本轮题目与作答，不合并章节首答、实验、离堂题或其他互动。":
+            "本章分析结合首答、实验、离堂题与最近三轮可分析的互动。点名和尚未公开结果的匿名问卷不参与分析。"}</small>
           {analysis&&<AIOutput result={analysis}/>}
           {analysis&&active?.id===target&&active.submitted!==analyzedCount&&<p className={s.aiHint}>本轮提交数已变化，请重新分析。</p>}
         </>}
         {(view==="generate"||view==="analyze")&&<div className={ui.privacy}>
           {b.ai_notice?<p>{(view==="generate"||!analysis)&&<><b>{b.ai_notice}</b>。本次使用本地规则。</>}<a href="/#settings" target="_blank" rel="noopener noreferrer">配置 DeepSeek</a></p>:
             <label className={ui.tick}><input type="checkbox" checked={offline} onChange={e=>setOffline(e.target.checked)}/>仅使用本地规则</label>}
-          <small>{local?"本地处理，不调用在线模型。":"在线处理将向 DeepSeek 发送教师题目、任务、出题要求及班级汇总，不发送学生身份和作答原文。请勿在要求中填写个人信息。"}</small>
+          <small>{local?"本地处理，不调用在线模型。":scoped?
+            "DeepSeek 仅接收本轮题目、作答汇总"+(view==="generate"?"和出题要求":"")+"，不发送学生身份和作答原文。":
+            "在线处理将向 DeepSeek 发送教师题目、任务、出题要求及班级汇总，不发送学生身份和作答原文。请勿在要求中填写个人信息。"}</small>
         </div>}
       </fieldset>
       <div className={ui.footer}>
@@ -227,7 +245,10 @@ export function TeacherInteractions({b,project,refresh}:{b:Board;project:boolean
           {view==="generate"&&<button className={s.primary} disabled={busy} onClick={generate}><Sparkles/>生成草稿</button>}
           {view==="analyze"&&<>
             <button className={s.primary} disabled={busy} onClick={analyze}><ChartNoAxesCombined/>{analysis?"重新分析":"开始分析"}</button>
-            {analysis&&<button onClick={()=>{ask(("根据以下学情设计一道追问。"+analysis.content).slice(0,500));open("generate");}}>据此出题</button>}
+            {analysis?.followup&&<>
+              <button onClick={()=>useQuestion(analysis.followup!)}>用这句提问</button>
+              <button onClick={()=>prepareQuestion(analysis.followup)}>据此出题</button>
+            </>}
           </>}
           {view==="report"&&report&&<>
             <button disabled={busy} onClick={()=>loadHistory()}>本章记录</button>

@@ -96,12 +96,15 @@ export function Results({activity:a}:{activity:Activity}){
 }
 
 export function AIOutput({result:r}:{result:AIResult}){
+  const tail="\n追问　"+r.followup;
+  const hasQuestion=r.followup&&r.content.endsWith(tail);
   const usage=r.usage as {total_tokens?:number;prompt_tokens?:number;completion_tokens?:number}|undefined;
   const total=usage?.total_tokens??((usage?.prompt_tokens||0)+(usage?.completion_tokens||0));
   return <div role="status" className={ui.output}>
     <strong>{r.mode==="deepseek"?"小模 · "+r.model:"本地规则"}</strong>
     {total>0&&<small>　用量 {total} tokens</small>}
     {r.notice&&<p><small>{r.notice}</small></p>}
-    <p>{r.content}</p>
+    <p>{hasQuestion?r.content.slice(0,-tail.length):r.content}</p>
+    {hasQuestion&&<p className={ui.followup}><strong>课堂追问　</strong>{r.followup}</p>}
   </div>;
 }

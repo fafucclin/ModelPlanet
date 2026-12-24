@@ -44,7 +44,7 @@ for line in ENV_PATH.read_text(encoding='utf-8').splitlines() if ENV_PATH.exists
         os.environ.setdefault(key.strip(), value.strip())
 
 DB_PATH = Path(os.environ.get('FITLAB_DB', str(ROOT / 'data' / 'fitlab.sqlite')))
-app = FastAPI(title='模力星球 · 机器学习与模式识别', version='1.14.0-local')
+app = FastAPI(title='模力星球 · 机器学习与模式识别', version='1.14.1-local')
 app.add_api_route('/course/session',account_scope.session_info,methods=['GET'])
 
 
