@@ -21,7 +21,10 @@ test('Model Planet blank fields, real pipeline and paired AI transfer',async({pa
  await page.screenshot({path:'artifacts/local/playwright-results/planet-desktop.png',fullPage:true,animations:'disabled'});
 });
 test('mobile classroom keeps blank split fields, working model choices and no overflow',async({page})=>{
- await page.setViewportSize({width:390,height:844});await page.goto('/');await exampleRun(page,'分类任务','企鹅','tree_c');
+ await page.setViewportSize({width:390,height:844});await page.goto('/');
+ // Wait for the account check to mount the mobile menu before nav() chooses a layout.
+ await expect(page.getByRole('button',{name:'展开导航',exact:true})).toBeVisible();
+ await exampleRun(page,'分类任务','企鹅','tree_c');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1)).toBe(false);
  await page.getByRole('button',{name:'4 划分数据',exact:true}).click();await expect(page.getByLabel('训练比例 %',{exact:false})).toHaveValue('60');
  await page.getByRole('button',{name:'5 模型参数',exact:true}).click();await page.locator('.pp-mobile-model select').selectOption('knn_c');await expect(page.locator('.pp-parameter-form input').first()).toHaveValue('');
